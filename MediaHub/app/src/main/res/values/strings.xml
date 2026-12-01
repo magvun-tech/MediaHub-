@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Медиахаб</string>
+
+    <string name="tab_home">Главная</string>
+    <string name="tab_tv">ТВ</string>
+    <string name="tab_files">Файлы</string>
+    <string name="tab_apps">Приложения</string>
+    <string name="tab_settings">Настройки</string>
+
+    <string name="section_continue">Продолжить</string>
+    <string name="section_channels">Каналы</string>
+    <string name="section_apps">Приложения</string>
+    <string name="section_files">Файлы</string>
+
+    <string name="home_hint">Добавь плейлист в настройках или открой файлы и приложения.</string>
+    <string name="iptv_title">Каналы</string>
+    <string name="iptv_count">%1$d каналов</string>
+    <string name="iptv_empty">Плейлист не загружен. Укажи ссылку M3U в настройках.</string>
+    <string name="iptv_group_empty">В этой группе пока нет каналов.</string>
+    <string name="iptv_loading">Загрузка плейлиста…</string>
+    <string name="iptv_error">Не удалось загрузить плейлист: %1$s</string>
+    <string name="files_title">Файлы</string>
+    <string name="files_volumes">Хранилища</string>
+    <string name="files_internal_storage">Внутренняя память</string>
+    <string name="files_usb_storage">USB-накопитель</string>
+    <string name="files_storage">Хранилище</string>
+    <string name="files_folder">Папка</string>
+    <string name="files_free_space">Свободно %1$s</string>
+    <string name="files_count_volumes">Хранилищ: %1$d</string>
+    <string name="files_count_entries">Папок: %1$d · Файлов: %2$d</string>
+    <string name="files_count_folders">Папок: %1$d</string>
+    <string name="files_empty">Видео не найдены. Подключи флешку или скопируй файлы в память проектора.</string>
+    <string name="files_empty_folder">В этой папке нет папок и файлов для плеера.</string>
+    <string name="files_empty_folders">В этой папке нет вложенных папок.</string>
+    <string name="files_empty_volumes">Накопители не найдены. Подключи флешку.</string>
+    <string name="files_permission">Нет доступа к файлам. Разреши доступ в настройках Android.</string>
+    <string name="files_write_permission">Нет доступа на запись. Разреши доступ к файлам в настройках Android.</string>
+    <string name="files_refresh">Обновить</string>
+    <string name="files_up">На уровень выше</string>
+    <string name="files_actions_hint">Удерживай OK на файле — действия</string>
+    <string name="files_open">Открыть</string>
+    <string name="files_move">Переместить</string>
+    <string name="files_delete">Удалить</string>
+    <string name="files_cancel">Отмена</string>
+    <string name="files_delete_title">Удалить файл?</string>
+    <string name="files_delete_message">«%1$s» будет удалён без возможности восстановления.</string>
+    <string name="files_deleted">Файл удалён</string>
+    <string name="files_delete_failed">Не удалось удалить файл</string>
+    <string name="files_move_mode">Перемещение: %1$s. Выбери папку и нажми «Сюда»</string>
+    <string name="files_move_here">Сюда</string>
+    <string name="files_moving">Перемещение…</string>
+    <string name="files_moved">Перемещено: %1$s</string>
+    <string name="files_move_failed">Не удалось переместить: %1$s</string>
+    <string name="files_move_same">Файл уже в этой папке</string>
+    <string name="files_not_found">Файл или папка больше не существует</string>
+    <string name="apps_title">Приложения</string>
+    <string name="apps_empty">Подходящие приложения не найдены.</string>
+    <string name="apps_refresh">Обновить</string>
+
+    <string name="settings_title">Настройки</string>
+    <string name="settings_playlist">Ссылка на M3U-плейлист</string>
+    <string name="settings_playlist_hint">https://example.com/playlist.m3u</string>
+    <string name="settings_save">Сохранить</string>
+    <string name="settings_saved">Сохранено</string>
+    <string name="settings_test">Проверить плеер</string>
+    <string name="settings_startup">Запуск</string>
+    <string name="settings_autostart_on">Автозапуск: включён</string>
+    <string name="settings_autostart_off">Автозапуск: выключен</string>
+    <string name="settings_open_menu">Стандартное меню</string>
+    <string name="settings_clear_history">Очистить историю просмотра</string>
+    <string name="settings_history_cleared">История очищена</string>
+    <string name="settings_version">Версия %1$s</string>
+    <string name="settings_about">Локальное приложение без рекламы и аналитики. Источники задаёт пользователь.</string>
+
+    <string name="favorite_added">Добавлено в избранное</string>
+    <string name="favorite_removed">Убрано из избранного</string>
+    <string name="player_error">Ошибка воспроизведения: %1$s</string>
+    <string name="player_loading">Загрузка…</string>
+    <string name="player_tracks">Звук и субтитры</string>
+    <string name="player_tracks_title">Звук и субтитры</string>
+    <string name="player_audio_section">Звук</string>
+    <string name="player_subtitles_section">Субтитры</string>
+    <string name="player_audio_auto">Авто</string>
+    <string name="player_subtitles_off">Выключены</string>
+    <string name="player_tracks_hint">OK — выбрать · Back — закрыть</string>
+    <string name="player_close">Закрыть</string>
+    <string name="unknown_duration">--:--</string>
+    <string name="permission_files">Нужен доступ к файлам, чтобы показать видео.</string>
+    <string name="back_hint">Назад — выход</string>
+</resources>
