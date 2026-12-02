@@ -10,6 +10,7 @@ import android.util.AttributeSet
 import android.view.Choreographer
 import android.view.View
 import ru.proektor.mediahub.data.BackgroundTheme
+import ru.proektor.mediahub.data.BeachActivity
 import kotlin.math.max
 
 class PixelBackgroundView @JvmOverloads constructor(
@@ -19,7 +20,7 @@ class PixelBackgroundView @JvmOverloads constructor(
 
     private companion object {
         const val FRAME_MS = 33L
-        const val STATIC_TIME_MS = 6_000L
+        const val STATIC_TIME_MS = 20_000L
         const val SCENE_W = SceneRenderer.W
         const val SCENE_H = SceneRenderer.H
     }
@@ -40,9 +41,11 @@ class PixelBackgroundView @JvmOverloads constructor(
     private val choreographer = Choreographer.getInstance()
 
     private var scene = BackgroundTheme.DARK
+    private var activity = BeachActivity.KITE
     private var running = false
     private var paused = false
     private var lastFrameMs = 0L
+    private var timeBaseMs = -1L
     private var dimShader: LinearGradient? = null
     private var shaderHeight = 0
     private var shaderScene = BackgroundTheme.DARK
@@ -53,6 +56,14 @@ class PixelBackgroundView @JvmOverloads constructor(
             val next = value.coerceIn(0, 2)
             if (field == next) return
             field = next
+            updateDimShader()
+            invalidate()
+        }
+
+    var screensaver: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
             updateDimShader()
             invalidate()
         }
@@ -74,14 +85,24 @@ class PixelBackgroundView @JvmOverloads constructor(
     fun setScene(theme: BackgroundTheme) {
         if (scene == theme) return
         scene = theme
+        timeBaseMs = -1L
         renderer.prepare(theme)
         if (theme == BackgroundTheme.DARK) {
             stopLoop()
         } else {
-            renderStatic()
+            renderStatic(if (animated) 0L else STATIC_TIME_MS)
             updateLoop()
         }
         updateDimShader()
+        invalidate()
+    }
+
+    fun setActivity(next: BeachActivity) {
+        if (activity == next) return
+        activity = next
+        if (scene != BackgroundTheme.DARK && !animated) {
+            renderStatic(STATIC_TIME_MS)
+        }
         invalidate()
     }
 
@@ -92,6 +113,7 @@ class PixelBackgroundView @JvmOverloads constructor(
 
     fun resume() {
         paused = false
+        timeBaseMs = -1L
         updateLoop()
     }
 
@@ -154,18 +176,22 @@ class PixelBackgroundView @JvmOverloads constructor(
         override fun doFrame(frameTimeNanos: Long) {
             if (!running) return
             val now = frameTimeNanos / 1_000_000L
+            if (timeBaseMs < 0L) {
+                timeBaseMs = now
+                lastFrameMs = 0L
+            }
             if (now - lastFrameMs >= FRAME_MS) {
                 lastFrameMs = now
-                renderer.render(frameCanvas, scene, now)
+                renderer.render(frameCanvas, scene, activity, now - timeBaseMs, now)
                 invalidate()
             }
             choreographer.postFrameCallback(this)
         }
     }
 
-    private fun renderStatic() {
+    private fun renderStatic(timeMs: Long = STATIC_TIME_MS) {
         if (scene == BackgroundTheme.DARK) return
-        renderer.render(frameCanvas, scene, STATIC_TIME_MS)
+        renderer.render(frameCanvas, scene, activity, timeMs, 0L, false)
     }
 
     private fun updateLoop() {
@@ -182,11 +208,12 @@ class PixelBackgroundView @JvmOverloads constructor(
     private fun stopLoop() {
         if (!running) return
         running = false
+        timeBaseMs = -1L
         choreographer.removeFrameCallback(frameCallback)
     }
 
     private fun updateDimShader() {
-        if (scene == BackgroundTheme.DARK || height <= 0) {
+        if (screensaver || scene == BackgroundTheme.DARK || height <= 0) {
             dimShader = null
             dimPaint.shader = null
             shaderHeight = -1
@@ -199,6 +226,7 @@ class PixelBackgroundView @JvmOverloads constructor(
         shaderDim = dimLevel
 
         val base = when (scene) {
+            BackgroundTheme.DANDY_DAWN -> 0.60f
             BackgroundTheme.DANDY_DAY -> 0.72f
             BackgroundTheme.DANDY_SUNSET -> 0.58f
             BackgroundTheme.DANDY_NIGHT -> 0.42f

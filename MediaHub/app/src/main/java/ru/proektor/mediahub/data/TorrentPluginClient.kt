@@ -124,6 +124,10 @@ class TorrentPluginClient(private val context: Context) {
         send(TorrentPluginContract.MSG_STATUS, null)
     }
 
+    fun requestLibrary() {
+        send(TorrentPluginContract.MSG_LIBRARY, null)
+    }
+
     fun addMagnet(link: String) {
         send(TorrentPluginContract.MSG_ADD, Bundle().apply {
             putString(TorrentPluginContract.KEY_LINK, link)
@@ -140,6 +144,14 @@ class TorrentPluginClient(private val context: Context) {
 
     fun remove(hash: String) {
         sendCommand(TorrentPluginContract.MSG_REMOVE, hash)
+    }
+
+    fun deleteFiles(hash: String) {
+        sendCommand(TorrentPluginContract.MSG_DELETE_FILES, hash)
+    }
+
+    fun deleteAll(hash: String) {
+        sendCommand(TorrentPluginContract.MSG_DELETE_ALL, hash)
     }
 
     fun reloadStorage() {

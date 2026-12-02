@@ -1,0 +1,70 @@
+{
+  "home": {
+    "description": "Главная: вкладка, проверка selected и скриншот",
+    "steps": [
+      { "tab": "home" },
+      { "assert": { "id": "ru.proektor.mediahub:id/tabHome", "selected": true } },
+      { "shot": "home" }
+    ]
+  },
+  "tv": {
+    "description": "ТВ: вкладка и скриншот",
+    "steps": [
+      { "tab": "tv" },
+      { "wait": 500 },
+      { "shot": "tv" }
+    ]
+  },
+  "files": {
+    "description": "Файлы: вкладка и скриншот",
+    "steps": [
+      { "tab": "files" },
+      { "wait": 500 },
+      { "shot": "files" }
+    ]
+  },
+  "torrents": {
+    "description": "Торренты: вкладка, ожидание панели и скриншот",
+    "steps": [
+      { "tab": "torrents" },
+      { "wait": 1000 },
+      { "assert": { "id": "ru.proektor.mediahub:id/tabTorrents", "selected": true } },
+      { "shot": "torrents" }
+    ]
+  },
+  "apps": {
+    "description": "Приложения: вкладка и скриншот",
+    "steps": [
+      { "tab": "apps" },
+      { "wait": 500 },
+      { "shot": "apps" }
+    ]
+  },
+  "settings": {
+    "description": "Настройки: вкладка и скриншот",
+    "steps": [
+      { "tab": "settings" },
+      { "assert": { "id": "ru.proektor.mediahub:id/tabSettings", "selected": true } },
+      { "shot": "settings" }
+    ]
+  },
+  "settings-dim-medium": {
+    "description": "Настройки: категория Фон и среднее затемнение",
+    "steps": [
+      { "tab": "settings" },
+      { "click": { "id": "ru.proektor.mediahub:id/catBackground" } },
+      { "click": { "id": "ru.proektor.mediahub:id/dimMedium" } },
+      { "assert": { "id": "ru.proektor.mediahub:id/dimMedium", "selected": true } },
+      { "shot": "settings-dim-medium" }
+    ]
+  },
+  "reset": {
+    "description": "Перезапуск приложения, главная и скриншот",
+    "steps": [
+      { "launch": true },
+      { "wait": 1000 },
+      { "tab": "home" },
+      { "shot": "reset" }
+    ]
+  }
+}

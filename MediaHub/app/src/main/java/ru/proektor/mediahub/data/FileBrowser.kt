@@ -8,6 +8,7 @@ import android.os.storage.StorageManager
 import android.os.storage.StorageVolume
 import ru.proektor.mediahub.R
 import ru.proektor.mediahub.util.formatSize
+import ru.proektor.torrentplugin.api.TorrentPluginContract
 import java.io.File
 import java.io.IOException
 
@@ -19,6 +20,9 @@ object FileBrowser {
         val primary: Boolean,
         val uuid: String?
     )
+
+    private val torrentFolder =
+        "Android/data/${TorrentPluginContract.PACKAGE}/files/MediaHubTorrents"
 
     private val playableExtensions = setOf(
         "mp4", "m4v", "mkv", "webm", "mov", "3gp", "ts", "m2ts", "mts",
@@ -82,18 +86,32 @@ object FileBrowser {
         )
     }
 
-    fun volumeEntries(context: Context): List<FileEntry> = volumes(context).map { volume ->
-        val free = runCatching { formatSize(StatFs(volume.path).availableBytes) }.getOrDefault("")
-        FileEntry(
-            path = volume.path,
-            name = volume.label,
-            kind = FileKind.VOLUME,
-            detail = if (free.isBlank()) {
-                context.getString(R.string.files_storage)
-            } else {
-                context.getString(R.string.files_free_space, free)
-            }
-        )
+    fun volumeEntries(context: Context): List<FileEntry> {
+        val volumes = volumes(context)
+        val entries = volumes.map { volume ->
+            val free = runCatching { formatSize(StatFs(volume.path).availableBytes) }.getOrDefault("")
+            FileEntry(
+                path = volume.path,
+                name = volume.label,
+                kind = FileKind.VOLUME,
+                detail = if (free.isBlank()) {
+                    context.getString(R.string.files_storage)
+                } else {
+                    context.getString(R.string.files_free_space, free)
+                }
+            )
+        }
+        val torrents = (volumes.filterNot { it.primary } + volumes.filter { it.primary }).asSequence()
+            .map { File(it.path, torrentFolder) }
+            .firstOrNull { it.isDirectory }
+            ?: return entries
+        return listOf(
+            FileEntry(
+                path = torrents.absolutePath,
+                name = context.getString(R.string.files_torrents),
+                kind = FileKind.FOLDER
+            )
+        ) + entries
     }
 
     fun list(directory: File): List<FileEntry> {

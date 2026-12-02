@@ -9,7 +9,7 @@ android {
 
     defaultConfig {
         applicationId = "ru.proektor.mediahub.torrentplugin"
-        minSdk = 23
+        minSdk = 28
         targetSdk = 28
         versionCode = 1
         versionName = "0.1.0"
@@ -50,6 +50,6 @@ dependencies {
     implementation(project(":plugin-api"))
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("org.nanohttpd:nanohttpd:2.3.1")
-    implementation("org.libtorrent4j:libtorrent4j:2.1.0-35")
-    implementation("org.libtorrent4j:libtorrent4j-android-arm:2.1.0-35")
+    implementation("org.libtorrent4j:libtorrent4j:2.1.0-39")
+    implementation("org.libtorrent4j:libtorrent4j-android-arm:2.1.0-39")
 }

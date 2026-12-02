@@ -4,7 +4,6 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.ImageButton
 import android.widget.TextView
 import android.widget.Toast
 import androidx.fragment.app.Fragment
@@ -34,11 +33,10 @@ class AppsFragment : Fragment() {
 
         empty = view.findViewById(R.id.empty)
         val list = view.findViewById<RecyclerView>(R.id.list)
-        list.layoutManager = GridLayoutManager(requireContext(), 5)
+        list.layoutManager = GridLayoutManager(requireContext(), 6)
         adapter = AppAdapter { app -> launch(app) }
         list.adapter = adapter
 
-        view.findViewById<ImageButton>(R.id.refresh).setOnClickListener { load() }
         load()
     }
 

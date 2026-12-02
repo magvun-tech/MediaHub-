@@ -10,7 +10,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:paddingBottom="24dp">
+        android:paddingBottom="8dp">
 
         <TextView
             android:id="@+id/greeting"
@@ -18,23 +18,26 @@
             android:layout_height="wrap_content"
             android:text="@string/home_hint"
             android:textColor="@color/text_secondary"
-            android:textSize="16sp" />
+            android:textSize="15sp" />
 
         <LinearLayout
             android:id="@+id/resumeSection"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical"
+            android:layout_marginBottom="6dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
             android:visibility="gone">
 
             <TextView
-                style="@style/SectionTitle"
+                style="@style/RailLabel"
                 android:text="@string/section_continue" />
 
             <androidx.recyclerview.widget.RecyclerView
                 android:id="@+id/resumeList"
-                android:layout_width="match_parent"
-                android:layout_height="190dp"
+                android:layout_width="0dp"
+                android:layout_height="152dp"
+                android:layout_weight="1"
                 android:clipToPadding="false"
                 android:focusable="false"
                 android:overScrollMode="never" />
@@ -44,17 +47,20 @@
             android:id="@+id/channelsSection"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical"
+            android:layout_marginBottom="6dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
             android:visibility="gone">
 
             <TextView
-                style="@style/SectionTitle"
+                style="@style/RailLabel"
                 android:text="@string/section_channels" />
 
             <androidx.recyclerview.widget.RecyclerView
                 android:id="@+id/channelsList"
-                android:layout_width="match_parent"
-                android:layout_height="170dp"
+                android:layout_width="0dp"
+                android:layout_height="140dp"
+                android:layout_weight="1"
                 android:clipToPadding="false"
                 android:focusable="false"
                 android:overScrollMode="never" />
@@ -64,17 +70,19 @@
             android:id="@+id/filesSection"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
             android:visibility="gone">
 
             <TextView
-                style="@style/SectionTitle"
+                style="@style/RailLabel"
                 android:text="@string/section_files" />
 
             <androidx.recyclerview.widget.RecyclerView
                 android:id="@+id/filesList"
-                android:layout_width="match_parent"
-                android:layout_height="185dp"
+                android:layout_width="0dp"
+                android:layout_height="152dp"
+                android:layout_weight="1"
                 android:clipToPadding="false"
                 android:focusable="false"
                 android:overScrollMode="never" />

@@ -118,18 +118,24 @@ class FilesFragment : Fragment() {
             }
         )
 
+        val initial = arguments?.getString(ARG_PATH)
+            ?.let(::File)
+            ?.takeIf { it.isDirectory && it.canRead() }
         val lastFolder = prefs.lastFolder
-        currentDir = if (lastFolder.isBlank()) {
+        currentDir = if (initial != null) {
+            prefs.lastFolder = initial.absolutePath
+            initial
+        } else if (lastFolder.isBlank()) {
             null
         } else {
             File(lastFolder).takeIf { it.isDirectory && it.canRead() }
         }
         if (currentDir == null) prefs.lastFolder = ""
 
-        load()
+        load(focusAfter = false)
     }
 
-    private fun load() {
+    private fun load(focusAfter: Boolean = true) {
         val token = ++loadToken
         val context = requireContext()
 
@@ -154,15 +160,15 @@ class FilesFragment : Fragment() {
                 currentDir = null
                 prefs.lastFolder = ""
                 focusPath = null
-                load()
+                load(focusAfter)
                 return@launch
             }
 
-            render(items)
+            render(items, focusAfter)
         }
     }
 
-    private fun render(items: List<FileEntry>) {
+    private fun render(items: List<FileEntry>, focusAfter: Boolean) {
         val visible = if (moveSource != null) {
             items.filter { it.kind != FileKind.VIDEO }
         } else {
@@ -177,7 +183,7 @@ class FilesFragment : Fragment() {
         empty.visibility = if (hasItems) View.GONE else View.VISIBLE
         empty.text = emptyText()
 
-        focusList(visible)
+        if (focusAfter) focusList(visible)
     }
 
     private fun renderHeader(items: List<FileEntry>) {
@@ -194,14 +200,19 @@ class FilesFragment : Fragment() {
         }
         up.visibility = if (currentDir == null) View.INVISIBLE else View.VISIBLE
 
-        modeHint.visibility = if (moving == null) View.GONE else View.VISIBLE
+        val movingMode = moving != null
+        path.visibility = if (movingMode) View.GONE else View.VISIBLE
+        modeHint.visibility = if (movingMode) View.VISIBLE else View.GONE
         if (moving != null) {
             modeHint.text = getString(R.string.files_move_mode, moving.name)
         }
-        hint.visibility = if (moving == null && currentDir != null) View.VISIBLE else View.GONE
+        count.visibility = if (movingMode) View.GONE else View.VISIBLE
+        hint.visibility =
+            if (!movingMode && currentDir != null) View.VISIBLE else View.GONE
+        refresh.visibility = if (movingMode) View.GONE else View.VISIBLE
         moveHere.visibility =
-            if (moving != null && currentDir != null) View.VISIBLE else View.GONE
-        moveCancel.visibility = if (moving == null) View.GONE else View.VISIBLE
+            if (movingMode && currentDir != null) View.VISIBLE else View.GONE
+        moveCancel.visibility = if (movingMode) View.VISIBLE else View.GONE
     }
 
     private fun emptyText(): CharSequence = when {
@@ -220,10 +231,13 @@ class FilesFragment : Fragment() {
         entries = emptyList()
         adapter.submit(emptyList())
         count.text = ""
+        count.visibility = View.GONE
         path.text = getString(R.string.files_volumes)
+        path.visibility = View.VISIBLE
         up.visibility = View.INVISIBLE
         hint.visibility = View.GONE
         modeHint.visibility = View.GONE
+        refresh.visibility = View.VISIBLE
         moveHere.visibility = View.GONE
         moveCancel.visibility = View.GONE
         empty.visibility = View.VISIBLE
@@ -510,5 +524,15 @@ class FilesFragment : Fragment() {
 
     private fun toast(resId: Int) {
         toast(getString(resId))
+    }
+
+    companion object {
+        private const val ARG_PATH = "path"
+
+        fun newInstance(path: String? = null): FilesFragment = FilesFragment().apply {
+            if (!path.isNullOrBlank()) {
+                arguments = Bundle().apply { putString(ARG_PATH, path) }
+            }
+        }
     }
 }

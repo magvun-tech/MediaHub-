@@ -3,13 +3,24 @@ package ru.proektor.mediahub.torrentplugin
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
+
+data class StoredFile(
+    val path: String,
+    val size: Long
+)
 
 data class StoredTorrent(
     val hash: String,
     val magnet: String,
     val name: String,
     val addedAt: Long,
-    val paused: Boolean
+    val paused: Boolean,
+    val torrentPath: String = "",
+    val savePath: String = "",
+    val files: List<StoredFile> = emptyList(),
+    val detached: Boolean = false,
+    val finished: Boolean = false
 )
 
 class TorrentStore(context: Context) {
@@ -26,14 +37,21 @@ class TorrentStore(context: Context) {
                     val item = array.getJSONObject(i)
                     val hash = item.optString("hash")
                     val magnet = item.optString("magnet")
-                    if (hash.isBlank() || magnet.isBlank()) continue
+                    val torrentPath = item.optString("torrentPath")
+                    if (hash.isBlank()) continue
+                    if (magnet.isBlank() && !File(torrentPath).isFile) continue
                     add(
                         StoredTorrent(
                             hash = hash,
                             magnet = magnet,
                             name = item.optString("name"),
                             addedAt = item.optLong("addedAt"),
-                            paused = item.optBoolean("paused")
+                            paused = item.optBoolean("paused"),
+                            torrentPath = torrentPath,
+                            savePath = item.optString("savePath"),
+                            files = readFiles(item.optJSONArray("files")),
+                            detached = item.optBoolean("detached"),
+                            finished = item.optBoolean("finished")
                         )
                     )
                 }
@@ -51,9 +69,38 @@ class TorrentStore(context: Context) {
                     .put("name", item.name)
                     .put("addedAt", item.addedAt)
                     .put("paused", item.paused)
+                    .put("torrentPath", item.torrentPath)
+                    .put("savePath", item.savePath)
+                    .put("files", writeFiles(item.files))
+                    .put("detached", item.detached)
+                    .put("finished", item.finished)
             )
         }
         prefs.edit().putString(KEY_TORRENTS, array.toString()).apply()
+    }
+
+    private fun readFiles(array: JSONArray?): List<StoredFile> {
+        if (array == null) return emptyList()
+        return buildList {
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                val path = item.optString("path")
+                if (path.isBlank()) continue
+                add(StoredFile(path, item.optLong("size")))
+            }
+        }
+    }
+
+    private fun writeFiles(files: List<StoredFile>): JSONArray {
+        val array = JSONArray()
+        files.forEach { file ->
+            array.put(
+                JSONObject()
+                    .put("path", file.path)
+                    .put("size", file.size)
+            )
+        }
+        return array
     }
 
     companion object {

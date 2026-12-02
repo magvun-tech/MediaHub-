@@ -21,6 +21,9 @@ import fi.iki.elonen.NanoHTTPD
 import org.json.JSONObject
 import ru.proektor.torrentplugin.api.TorrentPluginContract
 import java.security.SecureRandom
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.Executors
 
 class TorrentPluginService : Service() {
@@ -38,6 +41,8 @@ class TorrentPluginService : Service() {
         override fun handleMessage(message: Message) {
             when (message.what) {
                 TorrentPluginContract.MSG_STATUS -> reply(message)
+
+                TorrentPluginContract.MSG_LIBRARY -> reply(message, includeFiles = true)
 
                 TorrentPluginContract.MSG_START -> {
                     startTorrentSession()
@@ -68,6 +73,16 @@ class TorrentPluginService : Service() {
                 TorrentPluginContract.MSG_REMOVE -> {
                     val hash = message.data?.getString(TorrentPluginContract.KEY_HASH).orEmpty()
                     executeCommand(message) { engine.remove(hash) }
+                }
+
+                TorrentPluginContract.MSG_DELETE_FILES -> {
+                    val hash = message.data?.getString(TorrentPluginContract.KEY_HASH).orEmpty()
+                    executeCommand(message) { engine.deleteFiles(hash) }
+                }
+
+                TorrentPluginContract.MSG_DELETE_ALL -> {
+                    val hash = message.data?.getString(TorrentPluginContract.KEY_HASH).orEmpty()
+                    executeCommand(message) { engine.deleteAll(hash) }
                 }
 
                 TorrentPluginContract.MSG_RELOAD_STORAGE -> {
@@ -113,7 +128,7 @@ class TorrentPluginService : Service() {
     private fun startTorrentSession() {
         if (started) return
         started = true
-        pin = String.format("%06d", SecureRandom().nextInt(1_000_000))
+        pin = loadOrCreatePin()
         serviceError = ""
 
         startForeground(NOTIFICATION_ID, buildNotification())
@@ -157,6 +172,20 @@ class TorrentPluginService : Service() {
         runCatching { stopForeground(true) }
     }
 
+    private fun loadOrCreatePin(): String {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val today = SimpleDateFormat(DAY_FORMAT, Locale.US).format(Date())
+        val savedPin = prefs.getString(KEY_PIN, "").orEmpty()
+        val savedDay = prefs.getString(KEY_PIN_DAY, "").orEmpty()
+        if (savedDay == today && PIN_PATTERN.matches(savedPin)) return savedPin
+        val generated = String.format(Locale.US, "%06d", SecureRandom().nextInt(1_000_000))
+        prefs.edit()
+            .putString(KEY_PIN, generated)
+            .putString(KEY_PIN_DAY, today)
+            .apply()
+        return generated
+    }
+
     private fun startServer(): TorrentWebServer? {
         for (port in PORT_RANGE) {
             val candidate = TorrentWebServer(port, pin, engine)
@@ -179,10 +208,14 @@ class TorrentPluginService : Service() {
         }
     }
 
-    private fun reply(request: Message, error: String? = null) {
+    private fun reply(
+        request: Message,
+        error: String? = null,
+        includeFiles: Boolean = false
+    ) {
         val target = request.replyTo ?: return
         val bundle = Bundle().apply {
-            putString(TorrentPluginContract.KEY_STATUS, statusJson())
+            putString(TorrentPluginContract.KEY_STATUS, statusJson(includeFiles))
             if (!error.isNullOrBlank()) {
                 putString(TorrentPluginContract.KEY_ERROR, error)
             }
@@ -193,8 +226,8 @@ class TorrentPluginService : Service() {
         runCatching { target.send(response) }
     }
 
-    private fun statusJson(): String {
-        val data = JSONObject(engine.statusJson())
+    private fun statusJson(includeFiles: Boolean = false): String {
+        val data = JSONObject(engine.statusJson(includeFiles))
         val engineError = data.optString("error")
         val error = listOf(engineError, serviceError)
             .filter { it.isNotBlank() }
@@ -273,6 +306,11 @@ class TorrentPluginService : Service() {
         const val CHANNEL_ID = "torrent_mode"
         const val NOTIFICATION_ID = 1042
         const val WAKELOCK_TAG = "MediaHubTorrent"
+        const val PREFS_NAME = "torrent_plugin"
+        const val KEY_PIN = "web_pin"
+        const val KEY_PIN_DAY = "web_pin_day"
+        const val DAY_FORMAT = "yyyyMMdd"
+        val PIN_PATTERN = Regex("\\d{6}")
         val PORT_RANGE = 8080..8090
     }
 }

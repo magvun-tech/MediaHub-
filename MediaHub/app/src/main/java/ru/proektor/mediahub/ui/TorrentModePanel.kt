@@ -3,6 +3,7 @@ package ru.proektor.mediahub.ui
 import android.os.SystemClock
 import android.view.View
 import android.widget.Button
+import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.fragment.app.Fragment
@@ -15,6 +16,7 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 import ru.proektor.mediahub.R
 import ru.proektor.mediahub.data.TorrentPluginClient
+import ru.proektor.mediahub.util.QrCode
 
 class TorrentModePanel(
     private val fragment: Fragment,
@@ -30,6 +32,7 @@ class TorrentModePanel(
     private val permission: Button = root.findViewById(R.id.torrentPermission)
     private val webUrl: TextView = root.findViewById(R.id.torrentWebUrl)
     private val pin: TextView = root.findViewById(R.id.torrentPin)
+    private val qr: ImageView = root.findViewById(R.id.qrCode)
     private val savePath: TextView = root.findViewById(R.id.torrentSavePath)
     private val warning: TextView = root.findViewById(R.id.torrentWarning)
     private val error: TextView = root.findViewById(R.id.torrentError)
@@ -67,7 +70,7 @@ class TorrentModePanel(
                 if (pluginInstalled) {
                     if (!client.connect { requestStatus() }) {
                         pluginState.text = fragment.getString(R.string.torrents_plugin_error)
-                        modeState.text = ""
+                        setText(modeState, "")
                         toggle.isEnabled = false
                     }
                 } else {
@@ -118,7 +121,7 @@ class TorrentModePanel(
             Toast.makeText(context, R.string.torrents_toggle_failed, Toast.LENGTH_SHORT).show()
             return
         }
-        modeState.text = fragment.getString(R.string.torrents_mode_starting)
+        setText(modeState, fragment.getString(R.string.torrents_mode_starting))
         toggle.isEnabled = false
         fragment.viewLifecycleOwner.lifecycleScope.launch {
             delay(800)
@@ -140,7 +143,7 @@ class TorrentModePanel(
         lastBindAttempt = now
         if (!client.connect { requestStatus() }) {
             pluginState.text = fragment.getString(R.string.torrents_plugin_error)
-            modeState.text = ""
+            setText(modeState, "")
         }
     }
 
@@ -153,16 +156,18 @@ class TorrentModePanel(
         val json = raw?.let { runCatching { JSONObject(it) }.getOrNull() }
         if (json == null) {
             pluginState.text = fragment.getString(R.string.torrents_plugin_error)
-            modeState.text = ""
-            error.text = pluginError?.let {
-                fragment.getString(R.string.torrents_error, it)
-            }.orEmpty()
+            setText(modeState, "")
+            setText(
+                error,
+                pluginError?.let { fragment.getString(R.string.torrents_error, it) }.orEmpty()
+            )
+            QrCode.show(qr, "")
             return
         }
 
         render(json)
         if (!pluginError.isNullOrBlank()) {
-            error.text = fragment.getString(R.string.torrents_error, pluginError)
+            setText(error, fragment.getString(R.string.torrents_error, pluginError))
         }
     }
 
@@ -170,44 +175,60 @@ class TorrentModePanel(
         running = json.optBoolean("running", false)
         val statusError = json.optString("error")
         pluginState.text = fragment.getString(R.string.torrents_plugin_ready)
-        modeState.text = when {
-            !running -> fragment.getString(R.string.torrents_mode_off)
-            statusError.isNotBlank() -> fragment.getString(R.string.torrents_mode_error)
-            json.optString("webUrl").isBlank() -> fragment.getString(R.string.torrents_mode_starting)
-            else -> fragment.getString(R.string.torrents_mode_on)
-        }
+        setText(
+            modeState,
+            when {
+                !running -> fragment.getString(R.string.torrents_mode_off)
+                statusError.isNotBlank() -> fragment.getString(R.string.torrents_mode_error)
+                json.optString("webUrl").isBlank() ->
+                    fragment.getString(R.string.torrents_mode_starting)
+                else -> fragment.getString(R.string.torrents_mode_on)
+            }
+        )
         toggle.text = fragment.getString(
             if (running) R.string.torrents_disable else R.string.torrents_enable
         )
         toggle.isEnabled = true
 
         val url = json.optString("webUrl")
-        webUrl.text = if (running && url.isNotBlank()) {
-            fragment.getString(R.string.torrents_web_hint, url)
-        } else {
-            ""
-        }
+        setText(
+            webUrl,
+            if (running && url.isNotBlank()) {
+                fragment.getString(R.string.torrents_web_hint, url)
+            } else {
+                ""
+            }
+        )
 
         val pinValue = json.optString("pin")
-        pin.text = if (running && pinValue.isNotBlank()) {
-            fragment.getString(R.string.torrents_pin, pinValue)
-        } else {
-            ""
-        }
+        setText(
+            pin,
+            if (running && pinValue.isNotBlank()) {
+                fragment.getString(R.string.torrents_pin, pinValue)
+            } else {
+                ""
+            }
+        )
+        QrCode.show(qr, if (running) QrCode.loginLink(url, pinValue) else "")
 
         val path = json.optString("savePath")
-        savePath.text = if (path.isNotBlank()) {
-            fragment.getString(R.string.torrents_save_path, path)
-        } else {
-            ""
-        }
+        setText(
+            savePath,
+            if (path.isNotBlank()) {
+                fragment.getString(R.string.torrents_save_path, path)
+            } else {
+                ""
+            }
+        )
 
-        warning.text = json.optString("warning")
-        error.text = if (statusError.isBlank()) {
-            ""
-        } else {
-            fragment.getString(R.string.torrents_error, statusError)
-        }
+        setText(warning, json.optString("warning"))
+        setText(
+            error,
+            if (statusError.isBlank()) "" else fragment.getString(
+                R.string.torrents_error,
+                statusError
+            )
+        )
         permission.visibility = if (json.optBoolean("needsStoragePermission")) {
             View.VISIBLE
         } else {
@@ -217,28 +238,35 @@ class TorrentModePanel(
 
     private fun renderOff() {
         pluginState.text = fragment.getString(R.string.torrents_plugin_ready)
-        modeState.text = fragment.getString(R.string.torrents_mode_off)
+        setText(modeState, fragment.getString(R.string.torrents_mode_off))
         toggle.text = fragment.getString(R.string.torrents_enable)
         toggle.isEnabled = true
-        webUrl.text = ""
-        pin.text = ""
-        savePath.text = ""
-        warning.text = ""
-        error.text = ""
+        setText(webUrl, "")
+        setText(pin, "")
+        QrCode.show(qr, "")
+        setText(savePath, "")
+        setText(warning, "")
+        setText(error, "")
         permission.visibility = View.GONE
     }
 
     private fun renderMissing() {
         running = false
         pluginState.text = fragment.getString(R.string.torrents_plugin_missing)
-        modeState.text = ""
+        setText(modeState, "")
         toggle.text = fragment.getString(R.string.torrents_enable)
         toggle.isEnabled = false
         permission.visibility = View.GONE
-        webUrl.text = ""
-        pin.text = ""
-        savePath.text = ""
-        warning.text = ""
-        error.text = ""
+        setText(webUrl, "")
+        setText(pin, "")
+        QrCode.show(qr, "")
+        setText(savePath, "")
+        setText(warning, "")
+        setText(error, "")
+    }
+
+    private fun setText(view: TextView, text: CharSequence) {
+        view.text = text
+        view.visibility = if (text.isBlank()) View.GONE else View.VISIBLE
     }
 }

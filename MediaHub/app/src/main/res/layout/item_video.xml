@@ -1,23 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="280dp"
-    android:layout_height="165dp"
+    android:layout_width="248dp"
+    android:layout_height="152dp"
     android:layout_marginEnd="12dp"
-    android:layout_marginBottom="12dp"
+    android:layout_marginBottom="4dp"
     android:background="@drawable/bg_card"
     android:clickable="true"
     android:focusable="true"
     android:orientation="vertical"
-    android:padding="8dp">
+    android:padding="6dp">
 
     <FrameLayout
         android:layout_width="match_parent"
-        android:layout_height="112dp"
+        android:layout_height="104dp"
         android:background="@color/bg">
 
         <ImageView
-            android:layout_width="48dp"
-            android:layout_height="48dp"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
             android:layout_gravity="center"
             android:alpha="0.5"
             android:contentDescription="@null"
@@ -29,13 +29,14 @@
         style="@style/CardText"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
-        android:maxLines="1" />
+        android:layout_marginTop="4dp"
+        android:maxLines="1"
+        android:textSize="14sp" />
 
     <TextView
         android:id="@+id/duration"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:textColor="@color/text_secondary"
-        android:textSize="12sp" />
+        android:textSize="11sp" />
 </LinearLayout>

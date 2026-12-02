@@ -20,6 +20,7 @@ import ru.proektor.mediahub.MainActivity
 import ru.proektor.mediahub.PlayerActivity
 import ru.proektor.mediahub.R
 import ru.proektor.mediahub.data.BackgroundTheme
+import ru.proektor.mediahub.data.BeachActivity
 import ru.proektor.mediahub.data.Playlist
 import ru.proektor.mediahub.data.PlaylistLoader
 import ru.proektor.mediahub.data.Prefs
@@ -359,26 +360,13 @@ class SettingsFragment : Fragment() {
     }
 
     private fun bindAppearance(root: View) {
-        val chips = mapOf(
-            BackgroundTheme.DARK to root.findViewById<TextView>(R.id.themeDark),
-            BackgroundTheme.DANDY_DAY to root.findViewById<TextView>(R.id.themeDay),
-            BackgroundTheme.DANDY_SUNSET to root.findViewById<TextView>(R.id.themeSunset),
-            BackgroundTheme.DANDY_NIGHT to root.findViewById<TextView>(R.id.themeNight),
-            BackgroundTheme.DANDY_AUTO to root.findViewById<TextView>(R.id.themeAuto)
-        )
-
-        val current = BackgroundTheme.fromId(prefs.backgroundTheme)
-        chips.forEach { (theme, chip) ->
-            chip.isSelected = theme == current
-            chip.setOnClickListener {
-                if (prefs.backgroundTheme != theme.id) {
-                    prefs.backgroundTheme = theme.id
-                }
-                chips.forEach { (item, view) -> view.isSelected = item == theme }
-                updateThemeCaption(root, theme)
-            }
+        val toggle = root.findViewById<Button>(R.id.backgroundToggle)
+        updateBackgroundToggle(toggle)
+        toggle.setOnClickListener {
+            prefs.backgroundEnabled = !prefs.backgroundEnabled
+            updateBackgroundToggle(toggle)
+            updateBackgroundCaption(root)
         }
-        updateThemeCaption(root, current)
 
         val animation = root.findViewById<Button>(R.id.animation)
         updateAnimation(animation)
@@ -399,6 +387,53 @@ class SettingsFragment : Fragment() {
                 dimChips.forEach { (value, view) -> view.isSelected = value == level }
             }
         }
+
+        updateBackgroundCaption(root)
+    }
+
+    private fun updateBackgroundToggle(button: Button) {
+        button.setText(
+            if (prefs.backgroundEnabled) R.string.settings_background_on
+            else R.string.settings_background_off
+        )
+    }
+
+    private fun updateBackgroundCaption(root: View) {
+        val text = if (!prefs.backgroundEnabled) {
+            getString(R.string.background_caption_default)
+        } else {
+            val moment = AppTheme.momentForNow()
+            getString(
+                R.string.background_caption,
+                getString(backgroundTimeName(moment.scene)),
+                getString(backgroundActivityName(moment.activity))
+            )
+        }
+        root.findViewById<TextView>(R.id.themeCaption).text = text
+    }
+
+    private fun backgroundTimeName(scene: BackgroundTheme): Int = when (scene) {
+        BackgroundTheme.DANDY_DAWN -> R.string.background_time_dawn
+        BackgroundTheme.DANDY_SUNSET -> R.string.background_time_sunset
+        BackgroundTheme.DANDY_NIGHT -> R.string.background_time_night
+        else -> R.string.background_time_day
+    }
+
+    private fun backgroundActivityName(activity: BeachActivity): Int = when (activity) {
+        BeachActivity.STARS -> R.string.background_activity_stars
+        BeachActivity.SLEEP -> R.string.background_activity_sleep
+        BeachActivity.SUNRISE -> R.string.background_activity_sunrise
+        BeachActivity.KITE -> R.string.background_activity_kite
+        BeachActivity.RUN -> R.string.background_activity_run
+        BeachActivity.SANDCASTLE -> R.string.background_activity_sandcastle
+        BeachActivity.SWIM -> R.string.background_activity_swim
+        BeachActivity.FRISBEE -> R.string.background_activity_frisbee
+        BeachActivity.PICNIC -> R.string.background_activity_picnic
+        BeachActivity.LOG -> R.string.background_activity_log
+        BeachActivity.FISHING -> R.string.background_activity_fishing
+        BeachActivity.BOAT -> R.string.background_activity_boat
+        BeachActivity.CAMPFIRE -> R.string.background_activity_campfire
+        BeachActivity.DANCE -> R.string.background_activity_dance
     }
 
     private fun updateAnimation(button: Button) {
@@ -408,31 +443,13 @@ class SettingsFragment : Fragment() {
         )
     }
 
-    private fun updateThemeCaption(root: View, theme: BackgroundTheme) {
-        val resolved = AppTheme.resolve(theme)
-        val text = if (theme == BackgroundTheme.DANDY_AUTO) {
-            val scene = when (resolved) {
-                BackgroundTheme.DANDY_DAY -> R.string.background_scene_day
-                BackgroundTheme.DANDY_SUNSET -> R.string.background_scene_sunset
-                else -> R.string.background_scene_night
-            }
-            getString(R.string.background_caption_auto, getString(scene))
-        } else {
-            getString(
-                when (resolved) {
-                    BackgroundTheme.DANDY_DAY -> R.string.background_caption_day
-                    BackgroundTheme.DANDY_SUNSET -> R.string.background_caption_sunset
-                    BackgroundTheme.DANDY_NIGHT -> R.string.background_caption_night
-                    else -> R.string.background_caption_dark
-                }
-            )
-        }
-        root.findViewById<TextView>(R.id.themeCaption).text = text
-    }
-
     override fun onResume() {
         super.onResume()
         view?.findViewById<Button>(R.id.autostart)?.let { updateAutostart(it) }
+        view?.let { root ->
+            root.findViewById<Button>(R.id.backgroundToggle)?.let { updateBackgroundToggle(it) }
+            updateBackgroundCaption(root)
+        }
     }
 
     override fun onDestroyView() {

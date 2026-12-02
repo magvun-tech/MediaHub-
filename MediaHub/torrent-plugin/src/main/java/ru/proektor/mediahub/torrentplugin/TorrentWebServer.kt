@@ -2,6 +2,7 @@ package ru.proektor.mediahub.torrentplugin
 
 import fi.iki.elonen.NanoHTTPD
 import org.json.JSONObject
+import java.io.File
 import java.io.IOException
 import java.net.URLDecoder
 
@@ -49,6 +50,28 @@ class TorrentWebServer(
                     }
                 }
 
+                path == "/api/add-file" && session.method == Method.PUT -> {
+                    val files = HashMap<String, String>()
+                    session.parseBody(files)
+                    val uploaded = files["content"]?.takeIf { it.isNotBlank() }?.let(::File)
+                    when {
+                        uploaded == null || !uploaded.isFile || uploaded.length() == 0L ->
+                            json(Response.Status.BAD_REQUEST, error("Файл не получен"))
+
+                        uploaded.length() > MAX_TORRENT_SIZE ->
+                            json(Response.Status.BAD_REQUEST, error("Файл больше 32 МБ"))
+
+                        else -> {
+                            val name = session.parameters["name"]?.firstOrNull().orEmpty()
+                            val hash = engine.addTorrentFile(uploaded.readBytes(), name)
+                            json(
+                                Response.Status.OK,
+                                JSONObject().put("ok", true).put("hash", hash).toString()
+                            )
+                        }
+                    }
+                }
+
                 path == "/api/action" && session.method == Method.POST -> {
                     val hash = bodyParameter(session, "hash")
                     val action = bodyParameter(session, "action")
@@ -56,6 +79,8 @@ class TorrentWebServer(
                         "pause" -> engine.pause(hash)
                         "resume" -> engine.resume(hash)
                         "remove" -> engine.remove(hash)
+                        "delete-files" -> engine.deleteFiles(hash)
+                        "delete-all" -> engine.deleteAll(hash)
                         else -> return json(
                             Response.Status.BAD_REQUEST,
                             error("Неизвестное действие")
@@ -67,7 +92,12 @@ class TorrentWebServer(
                 else -> json(Response.Status.NOT_FOUND, error("Не найдено"))
             }
         } catch (throwable: Throwable) {
-            json(Response.Status.INTERNAL_ERROR, error(throwable.message ?: "Ошибка"))
+            val status = if (throwable is IllegalArgumentException) {
+                Response.Status.BAD_REQUEST
+            } else {
+                Response.Status.INTERNAL_ERROR
+            }
+            json(status, error(throwable.message ?: "Ошибка"))
         }
     }
 
@@ -150,16 +180,20 @@ header{max-width:860px;margin:0 auto 18px;display:flex;align-items:center;justif
 h1{font-size:22px;margin:0}
 #state{color:#9aa4b2;font-size:14px}
 main{max-width:860px;margin:0 auto}
-form.add{display:flex;gap:10px;margin-bottom:18px}
+form.add{display:flex;gap:10px;margin-bottom:12px}
 input,button{font:inherit;border-radius:10px}
 input{flex:1;min-width:0;padding:13px;background:#171c23;color:#fff;border:1px solid #2b3442}
+input[type=file]{padding:8px;border-style:dashed}
+input[type=file]::file-selector-button{font:inherit;padding:7px 12px;margin-right:10px;border:0;border-radius:8px;background:#232b36;color:#f2f5f9;cursor:pointer}
 button{padding:13px 18px;background:#5aa9ff;color:#07111f;border:0;font-weight:700;cursor:pointer}
+button:disabled{opacity:.6;cursor:default}
 button.secondary{background:#232b36;color:#f2f5f9}
 #meta{color:#9aa4b2;font-size:14px;line-height:1.5;margin-bottom:18px;word-break:break-all}
 #error{color:#ff7a7a;margin-bottom:12px;white-space:pre-wrap}
 .card{background:#171c23;border-radius:14px;padding:16px;margin-bottom:12px}
 .title{font-weight:700;margin-bottom:6px;word-break:break-word}
 .meta{color:#9aa4b2;font-size:14px;line-height:1.55}
+.warn{color:#ffb86b;font-size:13px;line-height:1.45;margin-top:6px}
 .bar{height:8px;background:#0e1116;border-radius:8px;margin:10px 0;overflow:hidden}
 .bar span{display:block;height:100%;background:#5aa9ff;width:0}
 .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
@@ -175,6 +209,10 @@ button.secondary{background:#232b36;color:#f2f5f9}
 <form class="add" id="add">
 <input id="magnet" placeholder="magnet:?xt=urn:btih:..." autocomplete="off">
 <button>Добавить</button>
+</form>
+<form class="add" id="addfile">
+<input id="file" type="file" accept=".torrent,application/x-bittorrent">
+<button>Загрузить .torrent</button>
 </form>
 <div id="error"></div>
 <div id="meta"></div>
@@ -210,6 +248,7 @@ function formatRate(value) {
 
 function stateLabel(item) {
   if (item.error) return "Ошибка: " + item.error;
+  if (item.detached) return "Файлы удалены";
   if (item.finished) return "Готово";
   if (item.state === "paused") return "Пауза";
   if (!item.metadata) return "Получение метаданных";
@@ -263,11 +302,16 @@ function render(data) {
       stateLabel(item),
       percent.toFixed(1) + "%",
       formatBytes(item.size),
+      item.filesCount ? item.filesCount + " файлов" : "",
       formatRate(item.downloadRate),
       (item.peers || 0) + " пиров",
       (item.seeds || 0) + " сидов"
     ].filter(Boolean).join(" · ");
     card.appendChild(text("div", "meta", metaLine));
+    if (!item.finished && Number(item.size) > 10 * 1000 * 1000 * 1000) {
+      card.appendChild(text("div", "warn",
+        "Файл больше 10 ГБ — загрузка может занять много времени."));
+    }
 
     const bar = document.createElement("div");
     bar.className = "bar";
@@ -280,19 +324,43 @@ function render(data) {
     actions.className = "actions";
     const pause = document.createElement("button");
     pause.className = "secondary";
-    pause.textContent = item.state === "paused" ? "Продолжить" : "Пауза";
-    pause.onclick = () => action(item.hash, item.state === "paused" ? "resume" : "pause");
+    pause.textContent = item.detached ? "Скачать снова" : (item.state === "paused" ? "Продолжить" : "Пауза");
+    pause.onclick = () => action(item.hash, item.detached || item.state === "paused" ? "resume" : "pause");
     actions.appendChild(pause);
 
-    const remove = document.createElement("button");
-    remove.className = "secondary";
-    remove.textContent = "Удалить";
-    remove.onclick = () => {
-      if (confirm("Удалить раздачу из списка? Файлы останутся на диске.")) {
-        action(item.hash, "remove");
+    if (item.detached || item.finished) {
+      const remove = document.createElement("button");
+      remove.className = "secondary";
+      remove.textContent = "Убрать";
+      remove.onclick = () => {
+        if (confirm("Убрать торрент из списка? Файлы останутся на диске.")) {
+          action(item.hash, "remove");
+        }
+      };
+      actions.appendChild(remove);
+    }
+
+    if (!item.detached && (item.filesCount || 0) > 0) {
+      const deleteFiles = document.createElement("button");
+      deleteFiles.className = "secondary";
+      deleteFiles.textContent = "Удалить файлы";
+      deleteFiles.onclick = () => {
+        if (confirm("Удалить файлы с диска? Торрент останется в списке, файлы можно скачать снова.")) {
+          action(item.hash, "delete-files");
+        }
+      };
+      actions.appendChild(deleteFiles);
+    }
+
+    const deleteAll = document.createElement("button");
+    deleteAll.className = "secondary";
+    deleteAll.textContent = "Удалить всё";
+    deleteAll.onclick = () => {
+      if (confirm("Удалить торрент и файлы? Отменить нельзя.")) {
+        action(item.hash, "delete-all");
       }
     };
-    actions.appendChild(remove);
+    actions.appendChild(deleteAll);
     card.appendChild(actions);
     list.appendChild(card);
   });
@@ -325,10 +393,39 @@ document.getElementById("add").addEventListener("submit", async event => {
   }
 });
 
+document.getElementById("addfile").addEventListener("submit", async event => {
+  event.preventDefault();
+  const input = document.getElementById("file");
+  const file = input.files && input.files[0];
+  if (!file) return;
+  const button = event.target.querySelector("button");
+  button.disabled = true;
+  error.textContent = "";
+  try {
+    const response = await fetch("/api/add-file?pin=" + encodeURIComponent(pin) + "&name=" + encodeURIComponent(file.name), {
+      method: "PUT",
+      headers: {"Content-Type": "application/octet-stream"},
+      body: await file.arrayBuffer()
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || ("HTTP " + response.status));
+    input.value = "";
+    await refresh();
+  } catch (e) {
+    error.textContent = e.message;
+  } finally {
+    button.disabled = false;
+  }
+});
+
 refresh();
 setInterval(refresh, 2000);
 </script>
 </body>
 </html>
 """.trimIndent().replace("__PIN__", pin)
+
+    companion object {
+        private const val MAX_TORRENT_SIZE = 32L * 1024 * 1024
+    }
 }

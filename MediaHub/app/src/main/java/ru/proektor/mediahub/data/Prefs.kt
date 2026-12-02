@@ -11,6 +11,7 @@ class Prefs(context: Context) {
 
     init {
         migratePlaylists()
+        migrateBackground()
     }
 
     var playlists: List<Playlist>
@@ -62,9 +63,13 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("autostart", true)
         set(value) = sp.edit().putBoolean("autostart", value).apply()
 
-    var backgroundTheme: String
-        get() = sp.getString(KEY_BACKGROUND_THEME, BackgroundTheme.DARK.id).orEmpty()
-        set(value) = sp.edit().putString(KEY_BACKGROUND_THEME, value).apply()
+    var lastTab: Int
+        get() = sp.getInt(KEY_LAST_TAB, 0)
+        set(value) = sp.edit().putInt(KEY_LAST_TAB, value).apply()
+
+    var backgroundEnabled: Boolean
+        get() = sp.getBoolean(KEY_BACKGROUND_ENABLED, true)
+        set(value) = sp.edit().putBoolean(KEY_BACKGROUND_ENABLED, value).apply()
 
     var backgroundDim: Int
         get() = sp.getInt(KEY_BACKGROUND_DIM, 1).coerceIn(0, 2)
@@ -192,6 +197,48 @@ class Prefs(context: Context) {
         return added
     }
 
+    fun deadChannels(): Map<String, Long> {
+        val raw = sp.getString(KEY_DEAD_CHANNELS, "").orEmpty()
+        if (raw.isBlank()) return emptyMap()
+        return runCatching {
+            val obj = JSONObject(raw)
+            buildMap {
+                obj.keys().forEach { key ->
+                    val checkedAt = obj.optLong(key)
+                    if (checkedAt > 0) put(key, checkedAt)
+                }
+            }
+        }.getOrDefault(emptyMap())
+    }
+
+    fun saveDeadChannels(channels: Map<String, Long>) {
+        val trimmed = if (channels.size <= MAX_DEAD_CHANNELS) {
+            channels
+        } else {
+            channels.entries
+                .sortedByDescending { it.value }
+                .take(MAX_DEAD_CHANNELS)
+                .associate { it.key to it.value }
+        }
+        val obj = JSONObject()
+        trimmed.forEach { (key, checkedAt) -> obj.put(key, checkedAt) }
+        sp.edit().putString(KEY_DEAD_CHANNELS, obj.toString()).apply()
+    }
+
+    fun markChannelDead(url: String) {
+        val key = ChannelChecker.statusKey(url)
+        val current = deadChannels()
+        if (key in current) return
+        saveDeadChannels(current + (key to System.currentTimeMillis()))
+    }
+
+    fun markChannelAlive(url: String) {
+        val key = ChannelChecker.statusKey(url)
+        val current = deadChannels()
+        if (key !in current) return
+        saveDeadChannels(current - key)
+    }
+
     fun resumeItems(): List<ResumeItem> {
         val raw = sp.getString("resume", "").orEmpty()
         if (raw.isBlank()) return emptyList()
@@ -297,6 +344,22 @@ class Prefs(context: Context) {
         sp.edit().remove("resume").apply()
     }
 
+    private fun migrateBackground() {
+        if (sp.contains(KEY_BACKGROUND_ENABLED)) {
+            if (sp.contains(KEY_LEGACY_BACKGROUND_THEME)) {
+                sp.edit().remove(KEY_LEGACY_BACKGROUND_THEME).apply()
+            }
+            return
+        }
+
+        val legacy = sp.getString(KEY_LEGACY_BACKGROUND_THEME, null)
+        val enabled = legacy == null || legacy != BackgroundTheme.DARK.id
+        sp.edit()
+            .putBoolean(KEY_BACKGROUND_ENABLED, enabled)
+            .remove(KEY_LEGACY_BACKGROUND_THEME)
+            .apply()
+    }
+
     private fun migratePlaylists() {
         if (sp.contains(KEY_PLAYLISTS)) return
 
@@ -342,14 +405,18 @@ class Prefs(context: Context) {
     }
 
     companion object {
-        const val KEY_BACKGROUND_THEME = "background_theme"
+        const val KEY_BACKGROUND_ENABLED = "background_enabled"
         const val KEY_BACKGROUND_DIM = "background_dim"
         const val KEY_BACKGROUND_ANIMATED = "background_animated"
+        private const val KEY_LEGACY_BACKGROUND_THEME = "background_theme"
+        private const val KEY_LAST_TAB = "last_tab"
         private const val KEY_PLAYLISTS = "playlists"
         private const val KEY_LEGACY_PLAYLIST_URL = "playlist_url"
         private const val KEY_PLAYLIST_DRAFT = "playlist_draft"
         private const val LEGACY_PLAYLIST_ID = "legacy"
         private const val ADULT_GROUP = "18+"
         private const val MAX_TRACK_FOLDERS = 200
+        private const val KEY_DEAD_CHANNELS = "dead_channels"
+        private const val MAX_DEAD_CHANNELS = 3000
     }
 }

@@ -60,6 +60,9 @@ class PlayerActivity : AppCompatActivity() {
     private var applyingTracks = false
     private var saveTracksScheduled = false
     private var tracksDialog: TracksDialog? = null
+    private var channelStatus = false
+    private var reachedReady = false
+    private var deadMarked = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val appearance = Prefs(this)
@@ -67,7 +70,7 @@ class PlayerActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         AppTheme.applyAccent(
             theme,
-            AppTheme.resolve(BackgroundTheme.fromId(appearance.backgroundTheme))
+            if (appearance.backgroundEnabled) AppTheme.momentForNow().scene else BackgroundTheme.DARK
         )
         setContentView(R.layout.activity_player)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -83,6 +86,7 @@ class PlayerActivity : AppCompatActivity() {
         title = intent.getStringExtra(EXTRA_TITLE).orEmpty()
         key = intent.getStringExtra(EXTRA_KEY).orEmpty().ifBlank { url }
         folder = folderOf(url)
+        channelStatus = intent.getBooleanExtra(EXTRA_CHANNEL_STATUS, false)
 
         if (url.isBlank()) {
             finish()
@@ -126,6 +130,10 @@ class PlayerActivity : AppCompatActivity() {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_READY) {
                     loading.visibility = View.GONE
+                    if (channelStatus && !reachedReady) {
+                        reachedReady = true
+                        prefs.markChannelAlive(url)
+                    }
                     applyResume(exoPlayer)
                 }
             }
@@ -134,6 +142,10 @@ class PlayerActivity : AppCompatActivity() {
                 loading.visibility = View.GONE
                 errorView.visibility = View.VISIBLE
                 errorView.text = getString(R.string.player_error, error.message.orEmpty())
+                if (channelStatus && !reachedReady && !deadMarked) {
+                    deadMarked = true
+                    prefs.markChannelDead(url)
+                }
             }
 
             override fun onTracksChanged(tracks: Tracks) {
@@ -424,6 +436,7 @@ class PlayerActivity : AppCompatActivity() {
         const val EXTRA_URL = "url"
         const val EXTRA_TITLE = "title"
         const val EXTRA_KEY = "key"
+        const val EXTRA_CHANNEL_STATUS = "channel_status"
         private const val SEEK_STEP_MS = 10_000L
         private const val MAX_SEEK_STEP_MS = 120_000L
         private const val SEEK_ACCELERATION_REPEATS = 10

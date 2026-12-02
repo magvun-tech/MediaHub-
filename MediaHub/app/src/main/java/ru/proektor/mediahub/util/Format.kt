@@ -15,6 +15,19 @@ fun formatDuration(milliseconds: Long): String {
     }
 }
 
+fun formatRuntime(milliseconds: Long): String {
+    if (milliseconds <= 0L) return ""
+    val totalMinutes = milliseconds / 60_000L
+    if (totalMinutes <= 0L) return ""
+    val hours = totalMinutes / 60
+    val minutes = totalMinutes % 60
+    return when {
+        hours > 0 && minutes > 0 -> "$hours ч $minutes мин"
+        hours > 0 -> "$hours ч"
+        else -> "$minutes мин"
+    }
+}
+
 fun formatSize(bytes: Long): String {
     if (bytes <= 0L) return ""
     val mb = bytes / (1024.0 * 1024.0)

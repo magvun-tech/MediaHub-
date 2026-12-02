@@ -5,8 +5,8 @@
     <color name="surface_focus">#232B36</color>
     <color name="surface_pressed">#2E3948</color>
     <color name="accent">#5AA9FF</color>
-    <color name="accent_dark">#3C7FCC</color>
-    <color name="accent_pressed">#3270B5</color>
+    <color name="accent_dark">#2F6DB8</color>
+    <color name="accent_pressed">#2860A2</color>
     <color name="accent_day">#4FD8CF</color>
     <color name="accent_day_fill">#0E7C77</color>
     <color name="accent_day_dark">#0B615D</color>
@@ -20,9 +20,10 @@
     <color name="text_secondary">#B7C1CE</color>
     <color name="text_muted">#8792A1</color>
     <color name="divider">#2A3038</color>
+    <color name="divider_soft">#1E252E</color>
     <color name="danger">#FF7A7A</color>
     <color name="black">#000000</color>
     <color name="transparent">#00000000</color>
-    <color name="tab_rest">#5C0E1116</color>
+    <color name="tab_rest">#171C23</color>
     <color name="scrim">#D90E1116</color>
 </resources>

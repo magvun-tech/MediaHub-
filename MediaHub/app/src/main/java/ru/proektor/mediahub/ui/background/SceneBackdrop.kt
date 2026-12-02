@@ -5,7 +5,6 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import ru.proektor.mediahub.data.BackgroundTheme
-import java.util.EnumMap
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -40,12 +39,18 @@ internal class SceneBackdrop {
         isDither = false
     }
 
-    private val cache = EnumMap<BackgroundTheme, Bitmap>(BackgroundTheme::class.java)
+    private val cache = object {
+        var theme: BackgroundTheme? = null
+        var bitmap: Bitmap? = null
+    }
 
     fun bitmap(theme: BackgroundTheme): Bitmap {
-        cache[theme]?.let { return it }
+        if (theme == cache.theme) {
+            cache.bitmap?.let { return it }
+        }
 
-        val scene = if (theme == BackgroundTheme.DANDY_DAY ||
+        val scene = if (theme == BackgroundTheme.DANDY_DAWN ||
+            theme == BackgroundTheme.DANDY_DAY ||
             theme == BackgroundTheme.DANDY_SUNSET ||
             theme == BackgroundTheme.DANDY_NIGHT
         ) {
@@ -60,7 +65,8 @@ internal class SceneBackdrop {
         drawSea(canvas, colors)
         drawBeach(canvas, colors)
         drawPalms(canvas, colors)
-        cache[theme] = bitmap
+        cache.theme = theme
+        cache.bitmap = bitmap
         return bitmap
     }
 
@@ -84,7 +90,7 @@ internal class SceneBackdrop {
                 )
             )
         }
-        if (theme == BackgroundTheme.DANDY_SUNSET) {
+        if (theme == BackgroundTheme.DANDY_SUNSET || theme == BackgroundTheme.DANDY_DAWN) {
             drawSunsetGlow(canvas, colors)
         }
     }

@@ -31,11 +31,38 @@ internal data class SceneColors(
     companion object {
 
         fun of(theme: BackgroundTheme): SceneColors = when (theme) {
+            BackgroundTheme.DANDY_DAWN -> DAWN
             BackgroundTheme.DANDY_DAY -> DAY
             BackgroundTheme.DANDY_SUNSET -> SUNSET
             BackgroundTheme.DANDY_NIGHT -> NIGHT
             else -> DAY
         }
+
+        private val DAWN = SceneColors(
+            skyTop = 0xFF281060.toInt(),
+            skyMid = 0xFF6844FC.toInt(),
+            skyLow = 0xFFF87858.toInt(),
+            cloud = 0xFFF8B8F8.toInt(),
+            cloudShade = 0xFFF85898.toInt(),
+            seaTop = 0xFFF87858.toInt(),
+            seaMid = 0xFFA81000.toInt(),
+            seaLow = 0xFF4428BC.toInt(),
+            seaLight = 0xFFFCE0A8.toInt(),
+            seaShadow = 0xFFA81000.toInt(),
+            wave = 0xFFFCE0A8.toInt(),
+            sand = 0xFFE45C10.toInt(),
+            sandDark = 0xFFA81000.toInt(),
+            sandShadow = 0xFF881400.toInt(),
+            silhouette = 0xFF000000.toInt(),
+            trunk = 0xFF881400.toInt(),
+            glow = 0xFFFCE0A8.toInt(),
+            glowSoft = 0xFFF87858.toInt(),
+            fireHot = 0xFFF8D878.toInt(),
+            fireWarm = 0xFFF83800.toInt(),
+            fireCool = 0xFFA81000.toInt(),
+            star = 0xFFF8F8F8.toInt(),
+            starDim = 0xFFF8B8F8.toInt()
+        )
 
         private val DAY = SceneColors(
             skyTop = 0xFF0058F8.toInt(),

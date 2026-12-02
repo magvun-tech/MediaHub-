@@ -13,6 +13,8 @@ import java.io.File
 
 object TorrentStorage {
 
+    private const val FOLDER = "MediaHubTorrents"
+
     data class Location(
         val directory: File,
         val warning: String?,
@@ -27,7 +29,7 @@ object TorrentStorage {
 
     fun resolve(context: Context): Location {
         if (!hasPermission(context)) {
-            val fallback = File(context.getExternalFilesDir(null), "Torrents")
+            val fallback = File(context.getExternalFilesDir(null) ?: context.filesDir, FOLDER)
             fallback.mkdirs()
             return Location(
                 fallback,
@@ -36,36 +38,62 @@ object TorrentStorage {
             )
         }
 
-        val removable = removableVolume(context)
-        if (removable != null) {
-            val directory = File(removable, "MediaHubTorrents")
-            directory.mkdirs()
-            if (directory.isDirectory && directory.canWrite()) {
+        val volumes = removableVolumes(context)
+        volumes.forEach { root ->
+            val directory = File(root, FOLDER)
+            if (writable(directory)) {
                 return Location(directory, freeSpaceWarning(directory), needsPermission = false)
             }
         }
 
+        val appDirs = context.getExternalFilesDirs(null).filterNotNull()
+        for (root in volumes) {
+            val appDir = appDirs.firstOrNull { it.absolutePath.startsWith(root.absolutePath + File.separator) }
+                ?: continue
+            val directory = File(appDir, FOLDER)
+            if (writable(directory)) {
+                return Location(
+                    directory,
+                    "Прямая запись на USB-накопитель недоступна. Файлы сохраняются в папку приложения на нём.",
+                    needsPermission = false
+                )
+            }
+        }
+
         val public = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES)
-        val directory = File(public, "MediaHubTorrents")
+        val directory = File(public, FOLDER)
         directory.mkdirs()
-        return Location(
-            directory,
-            "USB-накопитель не найден. Загрузки идут во внутреннюю память.",
-            needsPermission = false
-        )
+        val warning = if (volumes.isEmpty()) {
+            "USB-накопитель не найден. Загрузки идут во внутреннюю память."
+        } else {
+            "USB-накопитель найден, но запись недоступна. Загрузки идут во внутреннюю память."
+        }
+        return Location(directory, warning, needsPermission = false)
     }
 
-    private fun removableVolume(context: Context): File? {
-        if (Build.VERSION.SDK_INT < 24) return null
-        val manager = context.getSystemService(Context.STORAGE_SERVICE) as? StorageManager ?: return null
-        val volumes = runCatching { manager.storageVolumes }.getOrDefault(emptyList())
-        for (volume in volumes) {
-            if (volume.isPrimary) continue
-            val path = volumePath(volume) ?: continue
-            val root = File(path)
-            if (root.isDirectory && root.canWrite()) return root
+    private fun writable(directory: File): Boolean {
+        if (!directory.exists() && !directory.mkdirs()) return false
+        if (!directory.isDirectory) return false
+        val probe = File(directory, ".write-test")
+        return try {
+            if (probe.exists()) probe.delete()
+            probe.createNewFile() && probe.delete()
+        } catch (error: Exception) {
+            false
         }
-        return null
+    }
+
+    private fun removableVolumes(context: Context): List<File> {
+        if (Build.VERSION.SDK_INT < 24) return emptyList()
+        val manager = context.getSystemService(Context.STORAGE_SERVICE) as? StorageManager
+            ?: return emptyList()
+        val volumes = runCatching { manager.storageVolumes }.getOrDefault(emptyList())
+        return volumes.mapNotNull { volume ->
+            if (volume.isPrimary) return@mapNotNull null
+            val path = volumePath(volume) ?: return@mapNotNull null
+            val root = File(path)
+            if (root.isDirectory && root.canRead()) root else null
+        }
     }
 
     private fun volumePath(volume: StorageVolume): String? {

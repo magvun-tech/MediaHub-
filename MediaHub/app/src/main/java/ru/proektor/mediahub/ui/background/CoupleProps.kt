@@ -29,6 +29,13 @@ internal class CoupleProps {
     val spark = PixelSprite.build(SPARK, baseColors)
     val smoke = PixelSprite.build(SMOKE, baseColors)
     val skewer = PixelSprite.build(SKEWER, baseColors)
+    val cup = PixelSprite.build(CUP, baseColors)
+    val flag = PixelSprite.build(FLAG, baseColors)
+    val bucket = PixelSprite.build(BUCKET, baseColors)
+    val disc = PixelSprite.build(DISC, baseColors)
+    val fish = PixelSprite.build(FISH, baseColors)
+    val paperBoat = PixelSprite.build(PAPER_BOAT, baseColors)
+    val ring = PixelSprite.build(RING, baseColors)
 
     companion object {
         const val DARK = 0xFF140E0C.toInt()
@@ -158,6 +165,55 @@ internal class CoupleProps {
 
         val SKEWER = listOf(
             "+++++++++++++"
+        )
+
+        val CUP = listOf(
+            ".+.",
+            "+c+",
+            ".+."
+        )
+
+        val FLAG = listOf(
+            "cccccc",
+            "cccccc",
+            "cccc..",
+            "ccc..."
+        )
+
+        val BUCKET = listOf(
+            ".--.",
+            "#++#",
+            "#++#",
+            ".##."
+        )
+
+        val DISC = listOf(
+            ".cc.",
+            "c++c",
+            ".cc."
+        )
+
+        val FISH = listOf(
+            "..###..",
+            ".##+##.",
+            "###+###",
+            ".#####.",
+            "..###.."
+        )
+
+        val PAPER_BOAT = listOf(
+            "....+....",
+            "...+++...",
+            "..+++++..",
+            ".+++++++.",
+            "#########",
+            ".#######."
+        )
+
+        val RING = listOf(
+            ".ccccc.",
+            "c+++++c",
+            ".ccccc."
         )
     }
 }

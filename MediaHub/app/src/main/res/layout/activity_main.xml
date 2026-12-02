@@ -12,68 +12,100 @@
         android:visibility="gone" />
 
     <LinearLayout
+        android:id="@+id/contentRoot"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:orientation="vertical"
-        android:paddingLeft="32dp"
-        android:paddingTop="32dp"
-        android:paddingRight="32dp"
-        android:paddingBottom="32dp">
-
-        <TextView
-            android:id="@+id/title"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/app_name"
-            android:textColor="@color/text_primary"
-            android:textSize="26sp"
-            android:textStyle="bold" />
-
-        <LinearLayout
-            android:id="@+id/tabBar"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="18dp"
-            android:orientation="horizontal">
-
-            <TextView
-                android:id="@+id/tabHome"
-                style="@style/Tab"
-                android:text="@string/tab_home" />
-
-            <TextView
-                android:id="@+id/tabTv"
-                style="@style/Tab"
-                android:text="@string/tab_tv" />
-
-            <TextView
-                android:id="@+id/tabFiles"
-                style="@style/Tab"
-                android:text="@string/tab_files" />
-
-            <TextView
-                android:id="@+id/tabTorrents"
-                style="@style/Tab"
-                android:text="@string/tab_torrents" />
-
-            <TextView
-                android:id="@+id/tabApps"
-                style="@style/Tab"
-                android:text="@string/tab_apps" />
-
-            <TextView
-                android:id="@+id/tabSettings"
-                style="@style/Tab"
-                android:text="@string/tab_settings" />
-        </LinearLayout>
+        android:paddingLeft="24dp"
+        android:paddingTop="56dp"
+        android:paddingRight="24dp"
+        android:paddingBottom="8dp">
 
         <FrameLayout
             android:id="@+id/container"
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_marginTop="18dp"
             android:layout_weight="1" />
+    </LinearLayout>
 
+    <LinearLayout
+        android:id="@+id/topBar"
+        android:layout_width="match_parent"
+        android:layout_height="49dp"
+        android:background="@drawable/bg_top_bar"
+        android:orientation="vertical">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingLeft="24dp"
+            android:paddingRight="24dp">
+
+            <FrameLayout
+                android:layout_width="28dp"
+                android:layout_height="28dp"
+                android:layout_marginEnd="12dp"
+                android:background="@drawable/bg_brand">
+
+                <ImageView
+                    android:layout_width="16dp"
+                    android:layout_height="16dp"
+                    android:layout_gravity="center"
+                    android:contentDescription="@string/app_name"
+                    android:src="@drawable/ic_play" />
+            </FrameLayout>
+
+            <LinearLayout
+                android:id="@+id/tabBar"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/tabHome"
+                    style="@style/NavTab"
+                    android:drawableStart="@drawable/ic_home"
+                    android:text="@string/tab_home" />
+
+                <TextView
+                    android:id="@+id/tabTv"
+                    style="@style/NavTab"
+                    android:drawableStart="@drawable/ic_tv"
+                    android:text="@string/tab_tv" />
+
+                <TextView
+                    android:id="@+id/tabFiles"
+                    style="@style/NavTab"
+                    android:drawableStart="@drawable/ic_folder"
+                    android:text="@string/tab_files" />
+
+                <TextView
+                    android:id="@+id/tabTorrents"
+                    style="@style/NavTab"
+                    android:drawableStart="@drawable/ic_download"
+                    android:text="@string/tab_torrents" />
+
+                <TextView
+                    android:id="@+id/tabApps"
+                    style="@style/NavTab"
+                    android:drawableStart="@drawable/ic_apps"
+                    android:text="@string/tab_apps" />
+
+                <TextView
+                    android:id="@+id/tabSettings"
+                    style="@style/NavTab"
+                    android:drawableStart="@drawable/ic_settings"
+                    android:text="@string/tab_settings" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="@color/divider_soft" />
     </LinearLayout>
 
 </FrameLayout>

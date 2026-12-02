@@ -1,18 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="220dp"
-    android:layout_height="150dp"
-    android:layout_marginEnd="12dp"
-    android:layout_marginBottom="12dp"
+    android:layout_width="200dp"
+    android:layout_height="140dp"
+    android:layout_marginEnd="10dp"
+    android:layout_marginBottom="4dp"
     android:background="@drawable/bg_card"
     android:clickable="true"
     android:focusable="true"
     android:orientation="vertical"
-    android:padding="8dp">
+    android:padding="6dp">
 
     <FrameLayout
         android:layout_width="match_parent"
-        android:layout_height="96dp">
+        android:layout_height="88dp">
 
         <ImageView
             android:id="@+id/logo"
@@ -33,7 +33,7 @@
             android:paddingRight="6dp"
             android:text="★"
             android:textColor="?attr/colorAccent"
-            android:textSize="16sp"
+            android:textSize="14sp"
             android:visibility="gone" />
     </FrameLayout>
 
@@ -42,6 +42,7 @@
         style="@style/CardText"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
-        android:gravity="center_vertical" />
+        android:layout_marginTop="4dp"
+        android:gravity="center_vertical"
+        android:textSize="14sp" />
 </LinearLayout>

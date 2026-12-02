@@ -8,76 +8,52 @@
         android:layout_height="match_parent"
         android:orientation="vertical">
 
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-
-            <TextView
-                style="@style/ScreenTitle"
-                android:text="@string/files_title" />
-
-            <TextView
-                android:id="@+id/count"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="16dp"
-                android:textColor="@color/text_secondary"
-                android:textSize="15sp" />
-
-            <ImageButton
-                android:id="@+id/refresh"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
-                android:background="@drawable/bg_button"
-                android:contentDescription="@string/files_refresh"
-                android:padding="12dp"
-                android:src="@drawable/ic_refresh" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
+        <LinearLayout style="@style/ScreenToolbar">
 
             <ImageButton
                 android:id="@+id/up"
-                android:layout_width="44dp"
-                android:layout_height="44dp"
-                android:background="@drawable/bg_button"
+                style="@style/IconButton"
                 android:contentDescription="@string/files_up"
-                android:padding="10dp"
                 android:src="@drawable/ic_up" />
 
             <TextView
                 android:id="@+id/path"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="12dp"
+                android:layout_marginStart="8dp"
                 android:layout_weight="1"
                 android:ellipsize="start"
                 android:maxLines="1"
                 android:text="@string/files_volumes"
                 android:textColor="@color/text_secondary"
-                android:textSize="16sp" />
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/modeHint"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="?attr/colorAccent"
+                android:textSize="13sp"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/count"
+                style="@style/ScreenMeta" />
 
             <TextView
                 android:id="@+id/hint"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="12dp"
+                android:ellipsize="end"
+                android:maxLines="1"
                 android:text="@string/files_actions_hint"
                 android:textColor="@color/text_muted"
-                android:textSize="13sp" />
-
-            <Button
-                android:id="@+id/moveHere"
-                style="@style/ActionButton"
-                android:layout_marginStart="8dp"
-                android:text="@string/files_move_here"
+                android:textSize="12sp"
                 android:visibility="gone" />
 
             <Button
@@ -86,18 +62,21 @@
                 android:layout_marginStart="8dp"
                 android:text="@string/files_cancel"
                 android:visibility="gone" />
-        </LinearLayout>
 
-        <TextView
-            android:id="@+id/modeHint"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:textColor="?attr/colorAccent"
-            android:textSize="14sp"
-            android:visibility="gone" />
+            <Button
+                android:id="@+id/moveHere"
+                style="@style/ActionButton"
+                android:layout_marginStart="6dp"
+                android:text="@string/files_move_here"
+                android:visibility="gone" />
+
+            <ImageButton
+                android:id="@+id/refresh"
+                style="@style/IconButton"
+                android:layout_marginStart="8dp"
+                android:contentDescription="@string/files_refresh"
+                android:src="@drawable/ic_refresh" />
+        </LinearLayout>
 
         <FrameLayout
             android:layout_width="match_parent"
@@ -109,8 +88,8 @@
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:clipToPadding="false"
-                android:paddingTop="10dp"
-                android:paddingBottom="16dp" />
+                android:paddingTop="6dp"
+                android:paddingBottom="8dp" />
 
             <TextView
                 android:id="@+id/empty"
@@ -121,7 +100,7 @@
                 android:padding="32dp"
                 android:text="@string/files_empty"
                 android:textColor="@color/text_secondary"
-                android:textSize="17sp" />
+                android:textSize="16sp" />
         </FrameLayout>
     </LinearLayout>
 
@@ -132,17 +111,18 @@
         android:background="@color/scrim"
         android:clickable="true"
         android:focusable="false"
+        android:tag="modal"
         android:visibility="gone">
 
         <LinearLayout
-            android:layout_width="520dp"
+            android:layout_width="480dp"
             android:layout_height="wrap_content"
             android:layout_gravity="center"
             android:background="@drawable/bg_card"
             android:clickable="true"
             android:focusable="false"
             android:orientation="vertical"
-            android:padding="24dp">
+            android:padding="20dp">
 
             <TextView
                 android:id="@+id/sheetTitle"
@@ -151,42 +131,42 @@
                 android:ellipsize="end"
                 android:maxLines="2"
                 android:textColor="@color/text_primary"
-                android:textSize="20sp"
+                android:textSize="18sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/sheetMeta"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
+                android:layout_marginTop="4dp"
                 android:ellipsize="end"
                 android:maxLines="2"
                 android:textColor="@color/text_secondary"
-                android:textSize="14sp" />
+                android:textSize="13sp" />
 
             <Button
                 android:id="@+id/sheetAction1"
                 style="@style/ActionButton"
                 android:layout_width="match_parent"
-                android:layout_marginTop="20dp" />
+                android:layout_marginTop="14dp" />
 
             <Button
                 android:id="@+id/sheetAction2"
                 style="@style/ActionButton"
                 android:layout_width="match_parent"
-                android:layout_marginTop="8dp" />
+                android:layout_marginTop="6dp" />
 
             <Button
                 android:id="@+id/sheetAction3"
                 style="@style/ActionButton"
                 android:layout_width="match_parent"
-                android:layout_marginTop="8dp" />
+                android:layout_marginTop="6dp" />
 
             <Button
                 android:id="@+id/sheetAction4"
                 style="@style/ActionButton"
                 android:layout_width="match_parent"
-                android:layout_marginTop="8dp" />
+                android:layout_marginTop="6dp" />
         </LinearLayout>
     </FrameLayout>
 </FrameLayout>

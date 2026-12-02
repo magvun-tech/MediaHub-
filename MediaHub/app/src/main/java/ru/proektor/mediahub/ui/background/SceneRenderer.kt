@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import ru.proektor.mediahub.data.BackgroundTheme
+import ru.proektor.mediahub.data.BeachActivity
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -40,6 +41,10 @@ internal class SceneRenderer(
 
     private val path = Path()
     private val couple = DandyCoupleRenderer()
+    private val eggs = EasterEggDirector()
+    private val eggArt = EasterEggRenderer()
+    private val nightEggs = NightEventDirector()
+    private val nightArt = NightEventRenderer()
     private var theme: BackgroundTheme = BackgroundTheme.DARK
     private var colors: SceneColors = SceneColors.of(BackgroundTheme.DANDY_DAY)
     private var base: Bitmap? = null
@@ -52,6 +57,8 @@ internal class SceneRenderer(
     }
 
     fun prepare(theme: BackgroundTheme) {
+        eggs.prepare(theme)
+        nightEggs.prepare(theme)
         if (theme == BackgroundTheme.DARK) {
             this.theme = theme
             base = null
@@ -80,7 +87,14 @@ internal class SceneRenderer(
         }
     }
 
-    fun render(canvas: Canvas, theme: BackgroundTheme, timeMs: Long) {
+    fun render(
+        canvas: Canvas,
+        theme: BackgroundTheme,
+        activity: BeachActivity,
+        timeMs: Long,
+        clockMs: Long,
+        allowEggs: Boolean = true
+    ) {
         prepare(theme)
         if (theme == BackgroundTheme.DARK) return
         val bitmap = base ?: return
@@ -88,24 +102,32 @@ internal class SceneRenderer(
 
         val bank = sprites ?: return
         val time = timeMs / 1000f
+        val isNight = theme == BackgroundTheme.DANDY_NIGHT
+        val egg = if (allowEggs && !isNight) eggs.frame(clockMs, activity) else null
+        val night = if (allowEggs && isNight) nightEggs.frame(clockMs, activity) else null
 
-        if (theme != BackgroundTheme.DANDY_NIGHT) drawClouds(canvas, time)
+        if (!isNight) drawClouds(canvas, time)
+        eggArt.draw(canvas, egg, EggLayer.SKY, colors)
         drawBirds(canvas, bank, time)
-        if (theme == BackgroundTheme.DANDY_NIGHT) drawStars(canvas, time)
-        drawSeaShimmer(canvas, time)
-        if (theme != BackgroundTheme.DANDY_NIGHT) drawBoat(canvas, bank, time)
-
-        when (theme) {
-            BackgroundTheme.DANDY_DAY -> couple.drawDay(canvas, time)
-            BackgroundTheme.DANDY_SUNSET -> couple.drawSunset(canvas, time)
-            BackgroundTheme.DANDY_NIGHT -> {
-                drawTent(canvas, 118, 195)
-                couple.drawNight(canvas, time, colors, bank)
-            }
-            else -> Unit
+        if (isNight) {
+            drawStars(canvas, time)
+            nightArt.draw(canvas, night, EggLayer.SKY, colors)
         }
+        drawSeaShimmer(canvas, timeMs, time)
+        eggArt.draw(canvas, egg, EggLayer.SEA, colors)
+        nightArt.draw(canvas, night, EggLayer.SEA, colors)
+        if (!isNight) drawBoat(canvas, bank, time)
+        eggArt.draw(canvas, egg, EggLayer.BACK, colors)
+        nightArt.draw(canvas, night, EggLayer.BACK, colors)
 
-        if (theme == BackgroundTheme.DANDY_NIGHT) drawFireflies(canvas, time)
+        if (isNight) {
+            drawTent(canvas, 118, 195)
+        }
+        couple.draw(canvas, activity, time, colors, bank)
+
+        eggArt.draw(canvas, egg, EggLayer.FRONT, colors)
+        nightArt.draw(canvas, night, EggLayer.FRONT, colors)
+        if (isNight) drawFireflies(canvas, time)
     }
 
     private fun drawClouds(canvas: Canvas, time: Float) {
@@ -146,21 +168,23 @@ internal class SceneRenderer(
         bank.boat.draw(canvas, 96, 102 + bob)
     }
 
-    private fun drawSeaShimmer(canvas: Canvas, time: Float) {
-        val offset = (time * 9f).toInt()
+    private fun drawSeaShimmer(canvas: Canvas, timeMs: Long, time: Float) {
         val rows = intArrayOf(122, 129, 137, 146, 155, 160)
+        val travelled = timeMs * 9L / 1000L
 
         rows.forEachIndexed { index, y ->
             val color = if (index % 2 == 0) colors.seaLight else colors.wave
-            var x = -20 + ((offset + index * 11) % 40)
+            val spacing = 42 + index * 5
+            val length = 5 + (index % 3) * 3
+            val shift = ((travelled + index * 11L) % spacing).toInt()
+            var x = shift - spacing
             while (x < W) {
-                val length = 5 + (index % 3) * 3
                 rect(canvas, x, y, length, 1, color)
-                x += 42 + index * 5
+                x += spacing
             }
         }
 
-        if (theme == BackgroundTheme.DANDY_SUNSET) {
+        if (theme == BackgroundTheme.DANDY_SUNSET || theme == BackgroundTheme.DANDY_DAWN) {
             for (y in 118..158 step 3) {
                 val shift = (sin(time * 2f + y * 0.2f) * 4f).toInt()
                 val length = 4 + y % 5
