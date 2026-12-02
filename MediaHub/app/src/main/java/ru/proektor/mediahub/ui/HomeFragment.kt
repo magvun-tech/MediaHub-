@@ -16,7 +16,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ru.proektor.mediahub.PlayerActivity
 import ru.proektor.mediahub.R
-import ru.proektor.mediahub.data.AppEntry
 import ru.proektor.mediahub.data.Channel
 import ru.proektor.mediahub.data.MediaRepository
 import ru.proektor.mediahub.data.Prefs
@@ -28,15 +27,15 @@ class HomeFragment : Fragment() {
     private lateinit var channelAdapter: ChannelAdapter
     private lateinit var resumeAdapter: ResumeAdapter
     private lateinit var videoAdapter: VideoAdapter
-    private lateinit var appAdapter: AppAdapter
 
     private lateinit var resumeSection: View
     private lateinit var channelsSection: View
-    private lateinit var appsSection: View
     private lateinit var filesSection: View
     private lateinit var greeting: TextView
 
     private var channels: List<Channel> = emptyList()
+    private var adultChannelIds: Set<String> = emptySet()
+    private var adultPlaylistIds: Set<String> = emptySet()
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -50,7 +49,6 @@ class HomeFragment : Fragment() {
 
         resumeSection = view.findViewById(R.id.resumeSection)
         channelsSection = view.findViewById(R.id.channelsSection)
-        appsSection = view.findViewById(R.id.appsSection)
         filesSection = view.findViewById(R.id.filesSection)
         greeting = view.findViewById(R.id.greeting)
 
@@ -75,13 +73,11 @@ class HomeFragment : Fragment() {
             openPlayer(video.uri, video.title, videoKey(video))
         }
 
-        appAdapter = AppAdapter { app -> launchApp(app) }
-
         setupRow(view.findViewById(R.id.resumeList), resumeAdapter)
         setupRow(view.findViewById(R.id.channelsList), channelAdapter)
-        setupRow(view.findViewById(R.id.appsList), appAdapter)
         setupRow(view.findViewById(R.id.filesList), videoAdapter)
 
+        refreshAdultChannelIds()
         load()
     }
 
@@ -98,7 +94,15 @@ class HomeFragment : Fragment() {
 
     private fun load() {
         viewLifecycleOwner.lifecycleScope.launch {
-            channels = prefs.loadChannels().take(12)
+            val allChannels = prefs.loadChannels()
+            adultPlaylistIds = prefs.playlists.filter { it.adult }.map { it.id }.toSet()
+            adultChannelIds = allChannels
+                .filter { it.playlistId in adultPlaylistIds || CategoryCatalog.isAdult(it.groups) }
+                .map { it.id }
+                .toSet()
+            channels = allChannels
+                .filterNot { it.id in adultChannelIds || it.playlistId in adultPlaylistIds }
+                .take(12)
             channelsSection.visibility = if (channels.isEmpty()) View.GONE else View.VISIBLE
             channelAdapter.submit(channels, prefs.favorites())
 
@@ -110,20 +114,26 @@ class HomeFragment : Fragment() {
             filesSection.visibility = if (videos.isEmpty()) View.GONE else View.VISIBLE
             videoAdapter.submit(videos)
 
-            val apps = withContext(Dispatchers.IO) {
-                MediaRepository.loadApps(requireContext())
-            }.take(12)
-            appsSection.visibility = if (apps.isEmpty()) View.GONE else View.VISIBLE
-            appAdapter.submit(apps)
-
-            val empty = channels.isEmpty() && videos.isEmpty() && apps.isEmpty() &&
-                prefs.resumeItems().isEmpty()
+            val empty = channels.isEmpty() && videos.isEmpty() && prefs.resumeItems().isEmpty()
             greeting.visibility = if (empty) View.VISIBLE else View.GONE
         }
     }
 
+    private fun refreshAdultChannelIds() {
+        adultPlaylistIds = prefs.playlists.filter { it.adult }.map { it.id }.toSet()
+        adultChannelIds = prefs.loadChannels()
+            .filter { it.playlistId in adultPlaylistIds || CategoryCatalog.isAdult(it.groups) }
+            .map { it.id }
+            .toSet()
+    }
+
     private fun refreshResume() {
-        val resume = prefs.resumeItems().take(12)
+        val resume = prefs.resumeItems()
+            .filterNot { item ->
+                item.key in adultChannelIds ||
+                    adultPlaylistIds.any { item.key.startsWith("$it:") }
+            }
+            .take(12)
         resumeAdapter.submit(resume)
         resumeSection.visibility = if (resume.isEmpty()) View.GONE else View.VISIBLE
     }
@@ -135,15 +145,6 @@ class HomeFragment : Fragment() {
                 .putExtra(PlayerActivity.EXTRA_TITLE, title)
                 .putExtra(PlayerActivity.EXTRA_KEY, key)
         )
-    }
-
-    private fun launchApp(app: AppEntry) {
-        val intent = requireContext().packageManager.getLaunchIntentForPackage(app.packageName)
-        if (intent == null) {
-            Toast.makeText(requireContext(), app.label, Toast.LENGTH_SHORT).show()
-        } else {
-            startActivity(intent)
-        }
     }
 
     private fun videoKey(video: Video): String = "video:${video.uri}"

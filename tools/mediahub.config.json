@@ -1,0 +1,10 @@
+{
+  "device": "192.168.1.107:5555",
+  "package": "ru.proektor.mediahub",
+  "activity": "ru.proektor.mediahub/.MainActivity",
+  "apk": "MediaHub/app/build/outputs/apk/debug/app-debug.apk",
+  "pluginPackage": "ru.proektor.mediahub.torrentplugin",
+  "pluginApk": "MediaHub/torrent-plugin/build/outputs/apk/debug/torrent-plugin-debug.apk",
+  "gradleTask": "assembleDebug",
+  "autostartService": "ru.proektor.mediahub/ru.proektor.mediahub.AutostartAccessibilityService"
+}

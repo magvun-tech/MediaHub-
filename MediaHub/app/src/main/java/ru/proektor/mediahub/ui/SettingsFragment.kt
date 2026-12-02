@@ -1,32 +1,47 @@
 package ru.proektor.mediahub.ui
 
-import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.view.inputmethod.InputMethodManager
 import android.widget.Button
-import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import ru.proektor.mediahub.AutostartAccessibilityService
 import ru.proektor.mediahub.BuildConfig
+import ru.proektor.mediahub.MainActivity
 import ru.proektor.mediahub.PlayerActivity
 import ru.proektor.mediahub.R
-import ru.proektor.mediahub.data.MediaRepository
+import ru.proektor.mediahub.data.BackgroundTheme
+import ru.proektor.mediahub.data.Playlist
+import ru.proektor.mediahub.data.PlaylistLoader
 import ru.proektor.mediahub.data.Prefs
+import ru.proektor.mediahub.util.HomeNav
 
 class SettingsFragment : Fragment() {
 
     private lateinit var prefs: Prefs
-    private lateinit var playlistUrl: EditText
+    private lateinit var playlistList: LinearLayout
+    private lateinit var playlistEmpty: TextView
     private lateinit var status: TextView
+    private lateinit var refreshButton: Button
+    private lateinit var scroll: ScrollView
+    private lateinit var torrentPanel: TorrentModePanel
+    private var categories: Map<SettingsCategory, TextView> = emptyMap()
+    private var sections: Map<SettingsCategory, View> = emptyMap()
+    private var selectedCategory = SettingsCategory.GENERAL
+    private var settingsBackCallback: OnBackPressedCallback? = null
+
+    private var playlists: List<Playlist> = emptyList()
+    private var loading = false
+    private var refreshQueued = false
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -37,65 +52,300 @@ class SettingsFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         prefs = Prefs(requireContext())
+        playlists = prefs.playlists
 
-        playlistUrl = view.findViewById(R.id.playlistUrl)
+        playlistList = view.findViewById(R.id.playlistList)
+        playlistEmpty = view.findViewById(R.id.playlistEmpty)
         status = view.findViewById(R.id.status)
+        refreshButton = view.findViewById(R.id.refreshPlaylists)
+        scroll = view.findViewById(R.id.settingsScroll)
+
+        categories = mapOf(
+            SettingsCategory.GENERAL to view.findViewById(R.id.catGeneral),
+            SettingsCategory.BACKGROUND to view.findViewById(R.id.catBackground),
+            SettingsCategory.PLAYLISTS to view.findViewById(R.id.catPlaylists),
+            SettingsCategory.TORRENT to view.findViewById(R.id.catTorrent)
+        )
+        sections = mapOf(
+            SettingsCategory.GENERAL to view.findViewById(R.id.sectionGeneral),
+            SettingsCategory.BACKGROUND to view.findViewById(R.id.sectionBackground),
+            SettingsCategory.PLAYLISTS to view.findViewById(R.id.sectionPlaylists),
+            SettingsCategory.TORRENT to view.findViewById(R.id.sectionTorrent)
+        )
+        categories.forEach { (category, chip) ->
+            chip.setOnClickListener { selectCategory(category) }
+        }
+        torrentPanel = TorrentModePanel(this, view) {
+            (activity as? MainActivity)?.openTab(MainActivity.TAB_TORRENTS)
+        }
+        selectCategory(SettingsCategory.GENERAL)
+
+        val backCallback = object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (selectedCategory != SettingsCategory.GENERAL) {
+                    selectCategory(SettingsCategory.GENERAL)
+                    categories[SettingsCategory.GENERAL]?.requestFocus()
+                } else {
+                    isEnabled = false
+                    requireActivity().onBackPressedDispatcher.onBackPressed()
+                }
+            }
+        }
+        settingsBackCallback = backCallback
+        requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, backCallback)
 
         val autostart = view.findViewById<Button>(R.id.autostart)
         updateAutostart(autostart)
         autostart.setOnClickListener {
-            prefs.autostart = !prefs.autostart
-            updateAutostart(autostart)
+            toggleAutostart(autostart)
         }
 
-        playlistUrl.setText(prefs.playlistUrl)
+        val openMenu = view.findViewById<Button>(R.id.openMenu)
+        openMenu.setOnClickListener { openStandardMenu() }
 
-        view.findViewById<Button>(R.id.save).setOnClickListener { save() }
+        view.findViewById<Button>(R.id.addPlaylist).setOnClickListener {
+            PlaylistDialog(requireContext(), null, ::savePlaylist).show()
+        }
+        view.findViewById<Button>(R.id.addRecommended).setOnClickListener {
+            addRecommended()
+        }
+        refreshButton.setOnClickListener { refreshChannels() }
+
+        bindAppearance(view)
+
         view.findViewById<Button>(R.id.test).setOnClickListener { testPlayer() }
         view.findViewById<Button>(R.id.clearHistory).setOnClickListener {
             prefs.clearHistory()
             Toast.makeText(requireContext(), R.string.settings_history_cleared, Toast.LENGTH_SHORT)
                 .show()
         }
-        view.findViewById<Button>(R.id.openMenu).setOnClickListener { openStandardMenu() }
 
         view.findViewById<TextView>(R.id.version).text =
             getString(R.string.settings_version, BuildConfig.VERSION_NAME)
+
+        renderPlaylists()
+    }
+
+    private fun selectCategory(category: SettingsCategory) {
+        selectedCategory = category
+        settingsBackCallback?.isEnabled = true
+        categories.forEach { (item, chip) ->
+            chip.isSelected = item == category
+        }
+        sections.forEach { (item, section) ->
+            section.visibility = if (item == category) View.VISIBLE else View.GONE
+        }
+        scroll.smoothScrollTo(0, 0)
+    }
+
+    private fun renderPlaylists() {
+        playlistList.removeAllViews()
+        playlistEmpty.visibility = if (playlists.isEmpty()) View.VISIBLE else View.GONE
+
+        playlists.forEach { playlist ->
+            val row = layoutInflater.inflate(R.layout.item_playlist, playlistList, false)
+            row.tag = playlist.id
+            row.findViewById<TextView>(R.id.name).text = if (playlist.adult) {
+                getString(R.string.settings_playlist_adult_badge, playlist.name)
+            } else {
+                playlist.name
+            }
+            row.findViewById<TextView>(R.id.url).text = playlist.url
+            row.setOnClickListener { editPlaylist(playlist) }
+            row.setOnLongClickListener {
+                confirmDelete(playlist)
+                true
+            }
+            playlistList.addView(row)
+        }
+
+        updateStatus()
+    }
+
+    private fun editPlaylist(playlist: Playlist) {
+        PlaylistDialog(requireContext(), playlist, ::savePlaylist).show()
+    }
+
+    private fun savePlaylist(playlist: Playlist) {
+        val next = playlists.toMutableList()
+        val index = next.indexOfFirst { it.id == playlist.id }
+        if (next.any { it.id != playlist.id && it.url == playlist.url }) {
+            Toast.makeText(
+                requireContext(),
+                R.string.settings_playlist_duplicate,
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
+        if (index >= 0) {
+            next[index] = playlist
+        } else {
+            next.add(playlist)
+        }
+
+        prefs.playlists = next
+        playlists = next
+        if (playlist.adult) {
+            prefs.hideAdultPlaylist(playlist.id)
+        }
+        renderPlaylists()
+        focusPlaylist(playlist.id)
+        refreshChannels()
+    }
+
+    private fun addRecommended() {
+        val knownUrls = playlists.map { it.url }.toSet()
+        val added = RECOMMENDED.filterNot { it.url in knownUrls }
+        if (added.isEmpty()) {
+            Toast.makeText(
+                requireContext(),
+                R.string.settings_playlists_present,
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
+
+        val next = playlists + added
+        prefs.playlists = next
+        playlists = next
+        renderPlaylists()
+        focusPlaylist(added.first().id)
+        Toast.makeText(
+            requireContext(),
+            getString(R.string.settings_playlists_added, added.size),
+            Toast.LENGTH_SHORT
+        ).show()
+        refreshChannels()
+    }
+
+    private fun focusPlaylist(id: String) {
+        playlistList.post {
+            playlistList.findViewWithTag<View>(id)?.requestFocus()
+        }
+    }
+
+    private fun confirmDelete(playlist: Playlist) {
+        ConfirmDialog(
+            requireContext(),
+            getString(R.string.settings_playlist_delete_title),
+            getString(R.string.settings_playlist_delete_message, playlist.name),
+            getString(R.string.settings_playlist_delete)
+        ) {
+            prefs.removePlaylist(playlist.id)
+            playlists = prefs.playlists
+            renderPlaylists()
+            if (playlists.isEmpty()) {
+                prefs.clearChannels()
+                status.text = ""
+            } else {
+                refreshChannels()
+            }
+            playlistList.post {
+                (playlistList.getChildAt(0) ?: view?.findViewById(R.id.addPlaylist))
+                    ?.requestFocus()
+            }
+        }.show()
+    }
+
+    private fun updateStatus() {
+        if (loading) return
+        status.text = if (playlists.isEmpty()) {
+            ""
+        } else {
+            getString(
+                R.string.settings_playlists_status,
+                playlists.size,
+                prefs.loadChannels().size
+            )
+        }
+    }
+
+    private fun refreshChannels() {
+        if (loading) {
+            refreshQueued = true
+            return
+        }
+        if (playlists.isEmpty()) {
+            prefs.clearChannels()
+            updateStatus()
+            return
+        }
+
+        loading = true
+        refreshButton.isEnabled = false
+        status.text = getString(R.string.settings_playlists_loading)
+
+        val snapshot = playlists
+        viewLifecycleOwner.lifecycleScope.launch {
+            val cached = prefs.loadChannels()
+            val results = PlaylistLoader.load(snapshot)
+            val changed = playlists != snapshot
+            if (!changed && results.any { it.error == null }) {
+                prefs.saveChannels(PlaylistLoader.combine(results, cached))
+            }
+
+            loading = false
+            if (!isAdded) return@launch
+            refreshButton.isEnabled = true
+
+            if (!changed) {
+                val failures = results.count { it.error != null }
+                val count = prefs.loadChannels().size
+                status.text = if (failures == 0) {
+                    getString(R.string.settings_playlists_status, snapshot.size, count)
+                } else {
+                    getString(
+                        R.string.settings_playlists_status_errors,
+                        snapshot.size,
+                        count,
+                        failures
+                    )
+                }
+            }
+
+            if (refreshQueued || changed) {
+                refreshQueued = false
+                refreshChannels()
+            }
+        }
     }
 
     private fun updateAutostart(button: Button) {
         button.setText(
-            if (prefs.autostart) R.string.settings_autostart_on
+            if (isAutostartOn()) R.string.settings_autostart_on
             else R.string.settings_autostart_off
         )
     }
 
-    private fun openStandardMenu() {
-        startActivity(
-            Intent(Intent.ACTION_MAIN)
-                .addCategory(Intent.CATEGORY_HOME)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        )
+    private fun isAutostartOn(): Boolean =
+        prefs.autostart && AutostartAccessibilityService.isEnabled(requireContext())
+
+    private fun toggleAutostart(button: Button) {
+        val context = requireContext()
+
+        if (isAutostartOn()) {
+            prefs.autostart = false
+            updateAutostart(button)
+            Toast.makeText(context, R.string.settings_autostart_disabled, Toast.LENGTH_SHORT)
+                .show()
+            return
+        }
+
+        if (!AutostartAccessibilityService.isEnabled(context)) {
+            Toast.makeText(context, R.string.settings_autostart_needs_service, Toast.LENGTH_LONG)
+                .show()
+            return
+        }
+
+        prefs.autostart = true
+        updateAutostart(button)
+        Toast.makeText(context, R.string.settings_autostart_enabled, Toast.LENGTH_SHORT).show()
     }
 
-    private fun save() {
-        val url = playlistUrl.text.toString().trim()
-        prefs.playlistUrl = url
-        status.text = getString(R.string.settings_saved)
-        hideKeyboard()
-
-        if (url.isBlank()) return
-
-        viewLifecycleOwner.lifecycleScope.launch {
-            status.text = getString(R.string.iptv_loading)
-            runCatching {
-                withContext(Dispatchers.IO) { MediaRepository.fetchPlaylist(url) }
-            }.onSuccess { channels ->
-                prefs.saveChannels(channels)
-                status.text = getString(R.string.iptv_count, channels.size)
-            }.onFailure { error ->
-                status.text = getString(R.string.iptv_error, error.message.orEmpty())
-            }
+    private fun openStandardMenu() {
+        if (!HomeNav.openStandardMenu(requireContext())) {
+            Toast.makeText(requireContext(), R.string.settings_open_menu_failed, Toast.LENGTH_SHORT)
+                .show()
         }
     }
 
@@ -108,13 +358,121 @@ class SettingsFragment : Fragment() {
         )
     }
 
-    private fun hideKeyboard() {
-        val manager =
-            requireContext().getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-        manager.hideSoftInputFromWindow(playlistUrl.windowToken, 0)
+    private fun bindAppearance(root: View) {
+        val chips = mapOf(
+            BackgroundTheme.DARK to root.findViewById<TextView>(R.id.themeDark),
+            BackgroundTheme.DANDY_DAY to root.findViewById<TextView>(R.id.themeDay),
+            BackgroundTheme.DANDY_SUNSET to root.findViewById<TextView>(R.id.themeSunset),
+            BackgroundTheme.DANDY_NIGHT to root.findViewById<TextView>(R.id.themeNight),
+            BackgroundTheme.DANDY_AUTO to root.findViewById<TextView>(R.id.themeAuto)
+        )
+
+        val current = BackgroundTheme.fromId(prefs.backgroundTheme)
+        chips.forEach { (theme, chip) ->
+            chip.isSelected = theme == current
+            chip.setOnClickListener {
+                if (prefs.backgroundTheme != theme.id) {
+                    prefs.backgroundTheme = theme.id
+                }
+                chips.forEach { (item, view) -> view.isSelected = item == theme }
+                updateThemeCaption(root, theme)
+            }
+        }
+        updateThemeCaption(root, current)
+
+        val animation = root.findViewById<Button>(R.id.animation)
+        updateAnimation(animation)
+        animation.setOnClickListener {
+            prefs.backgroundAnimated = !prefs.backgroundAnimated
+            updateAnimation(animation)
+        }
+
+        val dimChips = mapOf(
+            0 to root.findViewById<TextView>(R.id.dimSoft),
+            1 to root.findViewById<TextView>(R.id.dimMedium),
+            2 to root.findViewById<TextView>(R.id.dimStrong)
+        )
+        dimChips.forEach { (level, chip) ->
+            chip.isSelected = prefs.backgroundDim == level
+            chip.setOnClickListener {
+                prefs.backgroundDim = level
+                dimChips.forEach { (value, view) -> view.isSelected = value == level }
+            }
+        }
+    }
+
+    private fun updateAnimation(button: Button) {
+        button.setText(
+            if (prefs.backgroundAnimated) R.string.settings_animation_on
+            else R.string.settings_animation_off
+        )
+    }
+
+    private fun updateThemeCaption(root: View, theme: BackgroundTheme) {
+        val resolved = AppTheme.resolve(theme)
+        val text = if (theme == BackgroundTheme.DANDY_AUTO) {
+            val scene = when (resolved) {
+                BackgroundTheme.DANDY_DAY -> R.string.background_scene_day
+                BackgroundTheme.DANDY_SUNSET -> R.string.background_scene_sunset
+                else -> R.string.background_scene_night
+            }
+            getString(R.string.background_caption_auto, getString(scene))
+        } else {
+            getString(
+                when (resolved) {
+                    BackgroundTheme.DANDY_DAY -> R.string.background_caption_day
+                    BackgroundTheme.DANDY_SUNSET -> R.string.background_caption_sunset
+                    BackgroundTheme.DANDY_NIGHT -> R.string.background_caption_night
+                    else -> R.string.background_caption_dark
+                }
+            )
+        }
+        root.findViewById<TextView>(R.id.themeCaption).text = text
+    }
+
+    override fun onResume() {
+        super.onResume()
+        view?.findViewById<Button>(R.id.autostart)?.let { updateAutostart(it) }
+    }
+
+    override fun onDestroyView() {
+        if (::torrentPanel.isInitialized) {
+            torrentPanel.dispose()
+        }
+        super.onDestroyView()
     }
 
     companion object {
         private const val TEST_STREAM = "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8"
+
+        private val RECOMMENDED = listOf(
+            Playlist(
+                "recommended:movies",
+                "Кино",
+                "https://iptv-org.github.io/iptv/categories/movies.m3u"
+            ),
+            Playlist(
+                "recommended:outdoor",
+                "Природа",
+                "https://iptv-org.github.io/iptv/categories/outdoor.m3u"
+            ),
+            Playlist(
+                "recommended:relax",
+                "Спокойное",
+                "https://iptv-org.github.io/iptv/categories/relax.m3u"
+            ),
+            Playlist(
+                "recommended:ru",
+                "Русские",
+                "https://iptv-org.github.io/iptv/countries/ru.m3u"
+            )
+        )
     }
+}
+
+private enum class SettingsCategory {
+    GENERAL,
+    BACKGROUND,
+    PLAYLISTS,
+    TORRENT
 }

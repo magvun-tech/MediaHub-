@@ -20,7 +20,7 @@
         android:layout_height="30dp"
         android:contentDescription="@null"
         android:importantForAccessibility="no"
-        android:tint="@color/accent" />
+        android:tint="?attr/colorAccent" />
 
     <LinearLayout
         android:layout_width="0dp"

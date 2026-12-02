@@ -61,26 +61,6 @@
         </LinearLayout>
 
         <LinearLayout
-            android:id="@+id/appsSection"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:visibility="gone">
-
-            <TextView
-                style="@style/SectionTitle"
-                android:text="@string/section_apps" />
-
-            <androidx.recyclerview.widget.RecyclerView
-                android:id="@+id/appsList"
-                android:layout_width="match_parent"
-                android:layout_height="155dp"
-                android:clipToPadding="false"
-                android:focusable="false"
-                android:overScrollMode="never" />
-        </LinearLayout>
-
-        <LinearLayout
             android:id="@+id/filesSection"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

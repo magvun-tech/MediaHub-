@@ -1,0 +1,375 @@
+package ru.proektor.mediahub.ui.background
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import ru.proektor.mediahub.data.BackgroundTheme
+import java.util.EnumMap
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+internal class SceneBackdrop {
+
+    private companion object {
+        const val W = SceneRenderer.W
+        const val H = SceneRenderer.H
+        const val HORIZON = 116
+        const val SEA_BOTTOM = 164
+        const val PI_F = 3.1415927f
+        val BAYER = intArrayOf(
+            0, 8, 2, 10,
+            12, 4, 14, 6,
+            3, 11, 1, 9,
+            15, 7, 13, 5
+        )
+    }
+
+    private val fill = Paint().apply {
+        style = Paint.Style.FILL
+        isAntiAlias = false
+        isDither = false
+    }
+
+    private val frondPaint = Paint().apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1f
+        strokeCap = Paint.Cap.BUTT
+        isAntiAlias = false
+        isDither = false
+    }
+
+    private val cache = EnumMap<BackgroundTheme, Bitmap>(BackgroundTheme::class.java)
+
+    fun bitmap(theme: BackgroundTheme): Bitmap {
+        cache[theme]?.let { return it }
+
+        val scene = if (theme == BackgroundTheme.DANDY_DAY ||
+            theme == BackgroundTheme.DANDY_SUNSET ||
+            theme == BackgroundTheme.DANDY_NIGHT
+        ) {
+            theme
+        } else {
+            BackgroundTheme.DANDY_DAY
+        }
+        val colors = SceneColors.of(scene)
+        val bitmap = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        drawSky(canvas, scene, colors)
+        drawSea(canvas, colors)
+        drawBeach(canvas, colors)
+        drawPalms(canvas, colors)
+        cache[theme] = bitmap
+        return bitmap
+    }
+
+    private fun drawSky(canvas: Canvas, theme: BackgroundTheme, colors: SceneColors) {
+        if (theme == BackgroundTheme.DANDY_DAY) {
+            rect(canvas, 0, 0, W, HORIZON, colors.skyTop)
+            for (y in HORIZON - 2 until HORIZON) {
+                for (x in 0 until W) {
+                    if (((x + y) and 1) == 0) {
+                        px(canvas, x, y, colors.skyLow)
+                    }
+                }
+            }
+        } else {
+            drawBandedGradient(
+                canvas, 0, 0, W, HORIZON,
+                intArrayOf(
+                    colors.skyTop, colors.skyTop,
+                    colors.skyMid, colors.skyMid,
+                    colors.skyLow, colors.skyLow
+                )
+            )
+        }
+        if (theme == BackgroundTheme.DANDY_SUNSET) {
+            drawSunsetGlow(canvas, colors)
+        }
+    }
+
+    private fun drawSunsetGlow(canvas: Canvas, colors: SceneColors) {
+        val cx = 210
+        val cy = HORIZON - 2
+        val rx = 40
+        val ry = 18
+
+        for (y in (cy - ry).coerceAtLeast(0)..(HORIZON - 1)) {
+            val dy = (y - cy).toFloat() / ry
+            val inside = 1f - dy * dy
+            if (inside <= 0f) continue
+            val half = rx * sqrt(inside)
+            val inner = half * 0.42f
+            rect(
+                canvas,
+                (cx - inner).toInt(),
+                y,
+                (inner * 2f).toInt().coerceAtLeast(1),
+                1,
+                colors.glow
+            )
+            var x = (cx - half).toInt()
+            val end = (cx + half).toInt()
+            while (x <= end) {
+                if (kotlin.math.abs(x - cx).toFloat() > inner && ((x + y) and 1) == 0) {
+                    px(canvas, x, y, colors.glowSoft)
+                }
+                x++
+            }
+        }
+
+        val x0 = (cx - 120).coerceAtLeast(0)
+        val x1 = (cx + 120).coerceAtMost(W - 1)
+        for (y in HORIZON - 7 until HORIZON) {
+            val strength = (HORIZON - y) / 7f * 0.65f
+            for (x in x0..x1) {
+                val fall = 1f - kotlin.math.abs(x - cx).toFloat() / 120f
+                if (fall <= 0f) continue
+                val threshold = BAYER[(y and 3) * 4 + (x and 3)] / 16f
+                if (strength * fall > threshold) {
+                    px(canvas, x, y, colors.glowSoft)
+                }
+            }
+        }
+    }
+
+    private fun drawSea(canvas: Canvas, colors: SceneColors) {
+        drawBandedGradient(
+            canvas, 0, HORIZON, W, SEA_BOTTOM - HORIZON,
+            intArrayOf(
+                colors.seaTop, colors.seaTop,
+                colors.seaMid, colors.seaMid,
+                colors.seaLow, colors.seaLow
+            )
+        )
+
+        for (y in HORIZON until HORIZON + 8) {
+            for (x in 0 until W) {
+                if (((x + y) and 1) == 0) {
+                    px(canvas, x, y, colors.seaShadow)
+                }
+            }
+        }
+
+        speckles(canvas, 17, 190, 0, W, HORIZON + 4, SEA_BOTTOM, colors.seaShadow, 1)
+        speckles(canvas, 91, 140, 0, W, HORIZON + 4, SEA_BOTTOM, colors.seaLight, 1)
+
+        for (y in intArrayOf(126, 134, 143, 152, 159)) {
+            var x = (y * 7) % 30
+            while (x < W) {
+                val color = if ((y / 5) % 2 == 0) colors.seaLight else colors.seaShadow
+                rect(canvas, x, y, 6, 1, color)
+                x += 34
+            }
+        }
+
+        rect(canvas, 0, HORIZON, W, 1, colors.seaShadow)
+    }
+
+    private fun drawBeach(canvas: Canvas, colors: SceneColors) {
+        rect(canvas, 0, SEA_BOTTOM, W, H - SEA_BOTTOM, colors.sandDark)
+
+        for (x in 0 until W) {
+            val front = 182 +
+                (sin(x * 0.035f + 0.8f) * 3f).toInt() +
+                (sin(x * 0.017f) * 5f).toInt()
+            rect(canvas, x, front, 1, H - front, colors.sand)
+            rect(canvas, x, front, 1, 1 + (x and 1), colors.sandShadow)
+        }
+
+        for (x in 0 until W) {
+            val back = 170 +
+                (sin(x * 0.045f) * 4f).toInt() +
+                (sin(x * 0.011f + 1.7f) * 6f).toInt()
+            px(canvas, x, back.coerceIn(SEA_BOTTOM, H - 1), colors.sandShadow)
+        }
+
+        for (x in 0 until W) {
+            val y = SEA_BOTTOM + (sin(x * 0.09f) * 2f).toInt()
+            if ((x + y) % 3 != 0) {
+                px(canvas, x, y, colors.wave)
+            }
+            px(canvas, x, y + 1, colors.sandShadow)
+        }
+
+        speckles(canvas, 33, 210, 0, W, 168, 214, colors.sandShadow, 2)
+        speckles(canvas, 71, 90, 0, W, 168, 214, colors.sandDark, 2)
+
+        for (x in 0 until W) {
+            val top = 210 + (sin(x * 0.05f + 2.1f) * 2f).toInt()
+            rect(canvas, x, top, 1, H - top, colors.silhouette)
+        }
+    }
+
+    private fun drawPalms(canvas: Canvas, colors: SceneColors) {
+        drawPalm(canvas, colors, 0, 198, 42, 8, false, true)
+        drawPalm(canvas, colors, 8, 214, 74, 12, false, true)
+        drawPalm(canvas, colors, 36, 216, 96, 7, false, false)
+
+        drawPalm(canvas, colors, W, 198, 44, -8, true, true)
+        drawPalm(canvas, colors, W - 8, 214, 78, -12, true, true)
+        drawPalm(canvas, colors, 348, 216, 104, -7, true, false)
+    }
+
+    private fun drawPalm(
+        canvas: Canvas,
+        colors: SceneColors,
+        baseX: Int,
+        baseY: Int,
+        height: Int,
+        lean: Int,
+        flip: Boolean,
+        back: Boolean
+    ) {
+        val crownX = baseX + lean
+        val crownY = baseY - height
+        val frondColor = colors.silhouette
+        val trunkHighlight = if (back) colors.sandShadow else colors.trunk
+
+        val steps = height.coerceAtLeast(1)
+        val ctrlX = baseX + lean * 0.15f
+        val ctrlY = baseY - height * 0.55f
+
+        for (i in 0..steps) {
+            val t = i.toFloat() / steps
+            val mt = 1f - t
+            val x = mt * mt * baseX + 2f * mt * t * ctrlX + t * t * crownX
+            val y = mt * mt * baseY + 2f * mt * t * ctrlY + t * t * crownY
+            rect(canvas, x.toInt(), y.toInt(), 2, 2, colors.silhouette)
+            if (i % 3 == 0) {
+                px(canvas, x.toInt() + 1, y.toInt(), trunkHighlight)
+            }
+        }
+
+        val angles = floatArrayOf(190f, 212f, 235f, 258f, 281f, 304f, 328f, 350f)
+        val lengthBase = height * 0.4f
+        frondPaint.color = frondColor
+
+        angles.forEachIndexed { index, angle ->
+            val a = (angle + if (back) 4f else 0f) * PI_F / 180f
+            var dx = cos(a)
+            val dy = sin(a)
+            if (flip) dx = -dx
+
+            val length = lengthBase * (0.78f + (index % 3) * 0.1f)
+            val tipX = crownX + dx * length
+            val tipY = crownY + dy * length * 0.55f + 10f
+            val curveX = crownX + dx * length * 0.6f
+            val curveY = crownY + dy * length * 0.35f - 5f
+
+            for (step in 0..30) {
+                val t = step / 30f
+                val mt = 1f - t
+                val x = mt * mt * crownX + 2f * mt * t * curveX + t * t * tipX
+                val y = mt * mt * crownY + 2f * mt * t * curveY + t * t * tipY
+
+                val tangentX = 2f * mt * (curveX - crownX) + 2f * t * (tipX - curveX)
+                val tangentY = 2f * mt * (curveY - crownY) + 2f * t * (tipY - curveY)
+                val norm = sqrt(tangentX * tangentX + tangentY * tangentY)
+                if (norm > 0f) {
+                    val nx = -tangentY / norm
+                    val ny = tangentX / norm
+                    val half = 0.5f + 2.7f * sin(PI_F * t)
+                    canvas.drawLine(
+                        x + nx * half,
+                        y + ny * half,
+                        x - nx * half,
+                        y - ny * half,
+                        frondPaint
+                    )
+                }
+            }
+        }
+
+        px(canvas, crownX - 2, crownY + 1, colors.silhouette, 2, 2)
+        px(canvas, crownX + 1, crownY + 2, colors.silhouette, 2, 2)
+    }
+
+    private fun drawBandedGradient(
+        canvas: Canvas,
+        x: Int,
+        y: Int,
+        width: Int,
+        height: Int,
+        stops: IntArray
+    ) {
+        if (width <= 0 || height <= 0 || stops.isEmpty()) return
+        if (stops.size == 1) {
+            rect(canvas, x, y, width, height, stops[0])
+            return
+        }
+
+        var previous = bandColor(0, height, stops)
+        for (row in 0 until height) {
+            val color = bandColor(row, height, stops)
+            if (row > 0 && color != previous) {
+                for (column in 0 until width) {
+                    fill.color = if (((column + row) and 1) == 0) previous else color
+                    canvas.drawRect(
+                        (x + column).toFloat(),
+                        (y + row).toFloat(),
+                        (x + column + 1).toFloat(),
+                        (y + row + 1).toFloat(),
+                        fill
+                    )
+                }
+            } else {
+                fill.color = color
+                canvas.drawRect(
+                    x.toFloat(),
+                    (y + row).toFloat(),
+                    (x + width).toFloat(),
+                    (y + row + 1).toFloat(),
+                    fill
+                )
+            }
+            previous = color
+        }
+    }
+
+    private fun bandColor(row: Int, height: Int, stops: IntArray): Int {
+        val index = (row * stops.size / height).coerceAtMost(stops.size - 1)
+        return stops[index]
+    }
+
+    private fun speckles(
+        canvas: Canvas,
+        seed: Int,
+        count: Int,
+        x0: Int,
+        x1: Int,
+        y0: Int,
+        y1: Int,
+        color: Int,
+        maxWidth: Int
+    ) {
+        if (x1 <= x0 || y1 <= y0) return
+        var state = seed
+        repeat(count) {
+            state = state * 1664525 + 1013904223
+            val x = x0 + ((state ushr 8) % (x1 - x0))
+            state = state * 1664525 + 1013904223
+            val y = y0 + ((state ushr 8) % (y1 - y0))
+            val width = 1 + ((state ushr 16) % maxWidth.coerceAtLeast(1))
+            px(canvas, x, y, color, width, 1)
+        }
+    }
+
+    private fun px(canvas: Canvas, x: Int, y: Int, color: Int, width: Int = 1, height: Int = 1) {
+        rect(canvas, x, y, width, height, color)
+    }
+
+    private fun rect(canvas: Canvas, x: Int, y: Int, width: Int, height: Int, color: Int) {
+        if (width <= 0 || height <= 0) return
+        if (x >= W || y >= H || x + width <= 0 || y + height <= 0) return
+        fill.color = color
+        canvas.drawRect(
+            x.toFloat(),
+            y.toFloat(),
+            (x + width).toFloat(),
+            (y + height).toFloat(),
+            fill
+        )
+    }
+}

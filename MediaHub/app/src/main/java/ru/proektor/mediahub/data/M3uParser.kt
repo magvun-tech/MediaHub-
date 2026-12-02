@@ -27,12 +27,17 @@ object M3uParser {
                     val id = streamId.ifBlank { name }
                     val logo = attrs["tvg-logo"].orEmpty().ifBlank { null }
                     val groupName = attrs["group-title"].orEmpty().ifBlank { group }
+                    val groups = groupName.split(';')
+                        .map { it.trim() }
+                        .filter { it.isNotBlank() }
+                        .ifEmpty { listOf("Каналы") }
                     pending = Channel(
                         id = id,
                         name = name,
                         url = "",
                         logo = logo,
-                        group = groupName
+                        group = groups.first(),
+                        groups = groups
                     )
                 }
 

@@ -46,6 +46,6 @@
         android:layout_width="48dp"
         android:layout_height="48dp"
         android:layout_gravity="center"
-        android:indeterminateTint="@color/accent"
+        android:indeterminateTint="?attr/colorAccent"
         android:visibility="gone" />
 </FrameLayout>

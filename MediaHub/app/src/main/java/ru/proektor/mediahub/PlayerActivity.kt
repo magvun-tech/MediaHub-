@@ -7,6 +7,8 @@ import android.net.Uri
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
+import android.widget.Button
+import android.widget.ImageButton
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
@@ -30,9 +32,11 @@ import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import ru.proektor.mediahub.data.BackgroundTheme
 import ru.proektor.mediahub.data.FolderTracks
 import ru.proektor.mediahub.data.Prefs
 import ru.proektor.mediahub.data.ResumeItem
+import ru.proektor.mediahub.ui.AppTheme
 import ru.proektor.mediahub.ui.TrackCatalog
 import ru.proektor.mediahub.ui.TracksDialog
 import java.io.File
@@ -44,6 +48,7 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var titleView: TextView
     private lateinit var errorView: TextView
     private lateinit var loading: ProgressBar
+    private var timeBar: DefaultTimeBar? = null
 
     private var player: ExoPlayer? = null
     private var url: String = ""
@@ -57,12 +62,18 @@ class PlayerActivity : AppCompatActivity() {
     private var tracksDialog: TracksDialog? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val appearance = Prefs(this)
+        setTheme(R.style.Theme_MediaHub_Player)
         super.onCreate(savedInstanceState)
+        AppTheme.applyAccent(
+            theme,
+            AppTheme.resolve(BackgroundTheme.fromId(appearance.backgroundTheme))
+        )
         setContentView(R.layout.activity_player)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         hideSystemBars()
 
-        prefs = Prefs(this)
+        prefs = appearance
         playerView = findViewById(R.id.playerView)
         titleView = findViewById(R.id.title)
         errorView = findViewById(R.id.error)
@@ -96,11 +107,19 @@ class PlayerActivity : AppCompatActivity() {
         playerView.player = exoPlayer
         playerView.controllerShowTimeoutMs = 3_500
         playerView.setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS)
+        playerView.setControllerVisibilityListener(
+            object : PlayerView.ControllerVisibilityListener {
+                override fun onVisibilityChanged(visibility: Int) {
+                    if (visibility == View.VISIBLE) focusTimeBar()
+                }
+            }
+        )
         playerView.findViewById<View>(R.id.tracksButton)?.setOnClickListener {
             openTracksDialog()
         }
         playerView.post {
             configureTimeBar()
+            focusTimeBar()
         }
 
         exoPlayer.addListener(object : Player.Listener {
@@ -176,6 +195,27 @@ class PlayerActivity : AppCompatActivity() {
         return super.onKeyDown(keyCode, event)
     }
 
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                if (event.action == KeyEvent.ACTION_DOWN) {
+                    seekByKey(event)
+                }
+                return true
+            }
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                val focused = currentFocus
+                if (focused !is Button && focused !is ImageButton) {
+                    if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                        togglePlayPause()
+                    }
+                    return true
+                }
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     private fun openTracksDialog() {
         val exoPlayer = player ?: return
         if (tracksDialog?.isShowing == true) return
@@ -195,24 +235,47 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun configureTimeBar() {
-        val timeBar = playerView.findViewById<DefaultTimeBar>(
+        val bar = playerView.findViewById<DefaultTimeBar>(
             androidx.media3.ui.R.id.exo_progress
         ) ?: return
 
-        timeBar.setKeyTimeIncrement(SEEK_STEP_MS)
-        timeBar.setOnKeyListener { _, keyCode, event ->
-            if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
-                when (event.action) {
-                    KeyEvent.ACTION_DOWN -> {
-                        timeBar.setKeyTimeIncrement(seekStepFor(event.repeatCount))
-                    }
-                    KeyEvent.ACTION_UP -> {
-                        timeBar.setKeyTimeIncrement(SEEK_STEP_MS)
-                    }
-                }
+        timeBar = bar
+        bar.isFocusableInTouchMode = true
+        bar.setBackgroundResource(R.drawable.bg_timebar_focus)
+        bar.setKeyTimeIncrement(SEEK_STEP_MS)
+    }
+
+    private fun focusTimeBar() {
+        val bar = timeBar ?: return
+        bar.post {
+            if (bar.isShown) {
+                bar.requestFocus()
             }
-            false
         }
+    }
+
+    private fun seekByKey(event: KeyEvent) {
+        val exoPlayer = player ?: return
+        val direction = if (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) -1L else 1L
+        val target = exoPlayer.currentPosition + direction * seekStepFor(event.repeatCount)
+        val duration = exoPlayer.duration
+        exoPlayer.seekTo(
+            if (duration > 0) target.coerceIn(0, duration) else target.coerceAtLeast(0)
+        )
+        playerView.showController()
+        focusTimeBar()
+    }
+
+    private fun togglePlayPause() {
+        val exoPlayer = player ?: return
+        if (exoPlayer.playbackState == Player.STATE_ENDED) {
+            exoPlayer.seekTo(0)
+            exoPlayer.play()
+        } else {
+            exoPlayer.playWhenReady = !exoPlayer.playWhenReady
+        }
+        playerView.showController()
+        focusTimeBar()
     }
 
     private fun seekStepFor(repeatCount: Int): Long {

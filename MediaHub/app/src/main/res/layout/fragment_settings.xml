@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/settingsScroll"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:fillViewport="true"
@@ -14,101 +15,386 @@
         <TextView
             style="@style/ScreenTitle"
             android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_weight="0"
             android:text="@string/settings_title" />
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
-            android:text="@string/settings_playlist"
-            android:textColor="@color/text_secondary"
-            android:textSize="15sp" />
-
-        <EditText
-            android:id="@+id/playlistUrl"
-            style="@style/Input"
-            android:layout_marginTop="8dp"
-            android:hint="@string/settings_playlist_hint" />
-
         <LinearLayout
+            android:id="@+id/settingsCategories"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
+            android:layout_marginTop="14dp"
             android:orientation="horizontal">
 
-            <Button
-                android:id="@+id/save"
-                style="@style/ActionButton"
-                android:text="@string/settings_save" />
+            <TextView
+                android:id="@+id/catGeneral"
+                style="@style/Chip"
+                android:text="@string/settings_general" />
+
+            <TextView
+                android:id="@+id/catBackground"
+                style="@style/Chip"
+                android:text="@string/settings_background_category" />
+
+            <TextView
+                android:id="@+id/catPlaylists"
+                style="@style/Chip"
+                android:text="@string/settings_playlists" />
+
+            <TextView
+                android:id="@+id/catTorrent"
+                style="@style/Chip"
+                android:text="@string/settings_torrent" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/sectionGeneral"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:orientation="vertical">
+
+            <TextView
+                style="@style/SectionTitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="0dp"
+                android:text="@string/settings_general" />
 
             <Button
                 android:id="@+id/test"
                 style="@style/ActionButton"
-                android:layout_marginStart="12dp"
+                android:layout_marginTop="4dp"
                 android:text="@string/settings_test" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="24dp"
+                android:text="@string/settings_startup"
+                android:textColor="@color/text_secondary"
+                android:textSize="15sp" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/autostart"
+                    style="@style/ActionButton"
+                    android:text="@string/settings_autostart_off" />
+
+                <Button
+                    android:id="@+id/openMenu"
+                    style="@style/ActionButton"
+                    android:layout_marginStart="12dp"
+                    android:text="@string/settings_open_menu" />
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginTop="28dp"
+                android:layout_marginBottom="20dp"
+                android:background="@color/divider" />
+
+            <Button
+                android:id="@+id/clearHistory"
+                style="@style/ActionButton"
+                android:text="@string/settings_clear_history" />
+
+            <TextView
+                android:id="@+id/about"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="24dp"
+                android:text="@string/settings_about"
+                android:textColor="@color/text_muted"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/version"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:textColor="@color/text_muted"
+                android:textSize="14sp" />
         </LinearLayout>
-
-        <TextView
-            android:id="@+id/status"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:textColor="@color/text_secondary"
-            android:textSize="14sp" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
-            android:text="@string/settings_startup"
-            android:textColor="@color/text_secondary"
-            android:textSize="15sp" />
 
         <LinearLayout
-            android:layout_width="wrap_content"
+            android:id="@+id/sectionBackground"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:orientation="horizontal">
+            android:layout_marginTop="18dp"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <TextView
+                style="@style/SectionTitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="0dp"
+                android:text="@string/settings_appearance" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="@string/settings_background"
+                android:textColor="@color/text_secondary"
+                android:textSize="15sp" />
+
+            <LinearLayout
+                android:id="@+id/themeRow"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/themeDark"
+                    style="@style/Chip"
+                    android:text="@string/background_dark" />
+
+                <TextView
+                    android:id="@+id/themeDay"
+                    style="@style/Chip"
+                    android:text="@string/background_day" />
+
+                <TextView
+                    android:id="@+id/themeSunset"
+                    style="@style/Chip"
+                    android:text="@string/background_sunset" />
+
+                <TextView
+                    android:id="@+id/themeNight"
+                    style="@style/Chip"
+                    android:text="@string/background_night" />
+
+                <TextView
+                    android:id="@+id/themeAuto"
+                    style="@style/Chip"
+                    android:text="@string/background_auto" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/themeCaption"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="@string/background_caption_dark"
+                android:textColor="@color/text_secondary"
+                android:textSize="14sp" />
 
             <Button
-                android:id="@+id/autostart"
+                android:id="@+id/animation"
                 style="@style/ActionButton"
-                android:text="@string/settings_autostart_on" />
+                android:layout_marginTop="16dp"
+                android:text="@string/settings_animation_on" />
 
-            <Button
-                android:id="@+id/openMenu"
-                style="@style/ActionButton"
-                android:layout_marginStart="12dp"
-                android:text="@string/settings_open_menu" />
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="20dp"
+                android:text="@string/settings_dim"
+                android:textColor="@color/text_secondary"
+                android:textSize="15sp" />
+
+            <LinearLayout
+                android:id="@+id/dimRow"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/dimSoft"
+                    style="@style/Chip"
+                    android:text="@string/settings_dim_soft" />
+
+                <TextView
+                    android:id="@+id/dimMedium"
+                    style="@style/Chip"
+                    android:text="@string/settings_dim_medium" />
+
+                <TextView
+                    android:id="@+id/dimStrong"
+                    style="@style/Chip"
+                    android:text="@string/settings_dim_strong" />
+            </LinearLayout>
         </LinearLayout>
 
-        <View
-            android:layout_width="match_parent"
-            android:layout_height="1dp"
-            android:layout_marginTop="28dp"
-            android:layout_marginBottom="20dp"
-            android:background="@color/divider" />
-
-        <Button
-            android:id="@+id/clearHistory"
-            style="@style/ActionButton"
-            android:text="@string/settings_clear_history" />
-
-        <TextView
-            android:id="@+id/about"
+        <LinearLayout
+            android:id="@+id/sectionPlaylists"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
-            android:text="@string/settings_about"
-            android:textColor="@color/text_muted"
-            android:textSize="14sp" />
+            android:layout_marginTop="18dp"
+            android:orientation="vertical"
+            android:visibility="gone">
 
-        <TextView
-            android:id="@+id/version"
+            <TextView
+                style="@style/SectionTitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="0dp"
+                android:text="@string/settings_playlists" />
+
+            <TextView
+                android:id="@+id/playlistEmpty"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/settings_playlists_none"
+                android:textColor="@color/text_secondary"
+                android:textSize="15sp" />
+
+            <LinearLayout
+                android:id="@+id/playlistList"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/addPlaylist"
+                    style="@style/ActionButton"
+                    android:text="@string/settings_playlist_add" />
+
+                <Button
+                    android:id="@+id/refreshPlaylists"
+                    style="@style/ActionButton"
+                    android:layout_marginStart="12dp"
+                    android:text="@string/settings_playlists_refresh" />
+            </LinearLayout>
+
+            <Button
+                android:id="@+id/addRecommended"
+                style="@style/ActionButton"
+                android:layout_marginTop="8dp"
+                android:text="@string/settings_playlists_recommended" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="@string/settings_playlists_hint"
+                android:textColor="@color/text_muted"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/status"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:textColor="@color/text_secondary"
+                android:textSize="14sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/sectionTorrent"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:textColor="@color/text_muted"
-            android:textSize="14sp" />
+            android:layout_marginTop="18dp"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <TextView
+                style="@style/SectionTitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="0dp"
+                android:text="@string/settings_torrent" />
+
+            <TextView
+                android:id="@+id/torrentPluginState"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:textColor="@color/text_secondary"
+                android:textSize="15sp" />
+
+            <TextView
+                android:id="@+id/torrentModeState"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:textColor="@color/text_primary"
+                android:textSize="17sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/torrentToggleMode"
+                style="@style/ActionButton"
+                android:layout_marginTop="14dp"
+                android:text="@string/torrents_enable" />
+
+            <Button
+                android:id="@+id/torrentPermission"
+                style="@style/ActionButton"
+                android:layout_marginTop="10dp"
+                android:text="@string/torrents_permission"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/torrentWebUrl"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:textColor="@color/text_secondary"
+                android:textSize="15sp" />
+
+            <TextView
+                android:id="@+id/torrentPin"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:textColor="@color/text_primary"
+                android:textSize="17sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/torrentSavePath"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:textColor="@color/text_muted"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/torrentWarning"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:textColor="@color/text_secondary"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/torrentError"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:textColor="@color/danger"
+                android:textSize="14sp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="18dp"
+                android:text="@string/settings_torrent_hint"
+                android:textColor="@color/text_muted"
+                android:textSize="14sp" />
+
+            <Button
+                android:id="@+id/torrentOpenSection"
+                style="@style/ActionButton"
+                android:layout_marginTop="12dp"
+                android:text="@string/settings_torrent_open" />
+        </LinearLayout>
     </LinearLayout>
 </ScrollView>

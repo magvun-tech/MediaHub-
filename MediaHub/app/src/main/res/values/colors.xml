@@ -6,12 +6,23 @@
     <color name="surface_pressed">#2E3948</color>
     <color name="accent">#5AA9FF</color>
     <color name="accent_dark">#3C7FCC</color>
+    <color name="accent_pressed">#3270B5</color>
+    <color name="accent_day">#4FD8CF</color>
+    <color name="accent_day_fill">#0E7C77</color>
+    <color name="accent_day_dark">#0B615D</color>
+    <color name="accent_sunset">#FF9A76</color>
+    <color name="accent_sunset_fill">#A8432C</color>
+    <color name="accent_sunset_dark">#8A3522</color>
+    <color name="accent_night">#F2C14E</color>
+    <color name="accent_night_fill">#8A5A00</color>
+    <color name="accent_night_dark">#6E4700</color>
     <color name="text_primary">#F2F5F9</color>
-    <color name="text_secondary">#9AA4B2</color>
-    <color name="text_muted">#6B7583</color>
+    <color name="text_secondary">#B7C1CE</color>
+    <color name="text_muted">#8792A1</color>
     <color name="divider">#2A3038</color>
     <color name="danger">#FF7A7A</color>
     <color name="black">#000000</color>
     <color name="transparent">#00000000</color>
+    <color name="tab_rest">#5C0E1116</color>
     <color name="scrim">#D90E1116</color>
 </resources>

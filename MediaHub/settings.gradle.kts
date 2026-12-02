@@ -16,3 +16,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "MediaHub"
 include(":app")
+include(":plugin-api")
+include(":torrent-plugin")

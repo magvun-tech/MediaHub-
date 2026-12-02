@@ -7,7 +7,9 @@ data class Channel(
     val name: String,
     val url: String,
     val logo: String?,
-    val group: String
+    val group: String,
+    val groups: List<String> = listOf(group),
+    val playlistId: String = ""
 )
 
 data class Video(

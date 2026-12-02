@@ -1,6 +1,7 @@
 package ru.proektor.mediahub.data
 
 import android.content.Context
+import android.content.SharedPreferences
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -8,9 +9,46 @@ class Prefs(context: Context) {
 
     private val sp = context.getSharedPreferences("mediahub", Context.MODE_PRIVATE)
 
-    var playlistUrl: String
-        get() = sp.getString("playlist_url", "").orEmpty()
-        set(value) = sp.edit().putString("playlist_url", value).apply()
+    init {
+        migratePlaylists()
+    }
+
+    var playlists: List<Playlist>
+        get() {
+            val raw = sp.getString(KEY_PLAYLISTS, "").orEmpty()
+            if (raw.isBlank()) return emptyList()
+            return runCatching {
+                val array = JSONArray(raw)
+                buildList {
+                    for (i in 0 until array.length()) {
+                        val item = array.getJSONObject(i)
+                        val url = item.optString("url")
+                        if (url.isBlank()) continue
+                        add(
+                            Playlist(
+                                id = item.optString("id").ifBlank { url },
+                                name = item.optString("name").ifBlank { "Плейлист" },
+                                url = url,
+                                adult = item.optBoolean("adult", false)
+                            )
+                        )
+                    }
+                }
+            }.getOrDefault(emptyList())
+        }
+        set(value) {
+            val array = JSONArray()
+            value.forEach { playlist ->
+                array.put(
+                    JSONObject()
+                        .put("id", playlist.id)
+                        .put("name", playlist.name)
+                        .put("url", playlist.url)
+                        .put("adult", playlist.adult)
+                )
+            }
+            sp.edit().putString(KEY_PLAYLISTS, array.toString()).apply()
+        }
 
     var lastPlaylist: String
         get() = sp.getString("last_playlist", "").orEmpty()
@@ -24,6 +62,26 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("autostart", true)
         set(value) = sp.edit().putBoolean("autostart", value).apply()
 
+    var backgroundTheme: String
+        get() = sp.getString(KEY_BACKGROUND_THEME, BackgroundTheme.DARK.id).orEmpty()
+        set(value) = sp.edit().putString(KEY_BACKGROUND_THEME, value).apply()
+
+    var backgroundDim: Int
+        get() = sp.getInt(KEY_BACKGROUND_DIM, 1).coerceIn(0, 2)
+        set(value) = sp.edit().putInt(KEY_BACKGROUND_DIM, value.coerceIn(0, 2)).apply()
+
+    var backgroundAnimated: Boolean
+        get() = sp.getBoolean(KEY_BACKGROUND_ANIMATED, true)
+        set(value) = sp.edit().putBoolean(KEY_BACKGROUND_ANIMATED, value).apply()
+
+    fun registerListener(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
+        sp.registerOnSharedPreferenceChangeListener(listener)
+    }
+
+    fun unregisterListener(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
+        sp.unregisterOnSharedPreferenceChangeListener(listener)
+    }
+
     fun loadChannels(): List<Channel> {
         val raw = lastPlaylist
         if (raw.isBlank()) return emptyList()
@@ -32,13 +90,16 @@ class Prefs(context: Context) {
             buildList {
                 for (i in 0 until array.length()) {
                     val o = array.getJSONObject(i)
+                    val group = o.optString("group")
                     add(
                         Channel(
                             id = o.optString("id"),
                             name = o.optString("name"),
                             url = o.optString("url"),
                             logo = o.optString("logo").takeIf { it.isNotBlank() },
-                            group = o.optString("group")
+                            group = group,
+                            groups = readGroups(o, group),
+                            playlistId = o.optString("playlistId")
                         )
                     )
                 }
@@ -49,6 +110,8 @@ class Prefs(context: Context) {
     fun saveChannels(channels: List<Channel>) {
         val array = JSONArray()
         channels.forEach { channel ->
+            val groups = JSONArray()
+            channel.groups.forEach { groups.put(it) }
             array.put(
                 JSONObject()
                     .put("id", channel.id)
@@ -56,9 +119,60 @@ class Prefs(context: Context) {
                     .put("url", channel.url)
                     .put("logo", channel.logo ?: "")
                     .put("group", channel.group)
+                    .put("groups", groups)
+                    .put("playlistId", channel.playlistId)
             )
         }
         lastPlaylist = array.toString()
+    }
+
+    private fun readGroups(o: JSONObject, group: String): List<String> {
+        val array = o.optJSONArray("groups")
+        val groups = if (array != null) {
+            buildList {
+                for (i in 0 until array.length()) {
+                    val value = array.optString(i).trim()
+                    if (value.isNotBlank()) add(value)
+                }
+            }
+        } else {
+            group.split(';').map { it.trim() }.filter { it.isNotBlank() }
+        }
+        return groups.ifEmpty { listOf(group.ifBlank { "Каналы" }) }
+    }
+
+    fun removePlaylist(id: String) {
+        val removedIds = loadChannels()
+            .filter { it.playlistId == id }
+            .map { it.id }
+            .toSet()
+
+        playlists = playlists.filterNot { it.id == id }
+        saveChannels(loadChannels().filterNot { it.playlistId == id })
+
+        if (removedIds.isNotEmpty()) {
+            sp.edit().putStringSet("favorites", favorites() - removedIds).apply()
+            saveResumeItems(resumeItems().filterNot { it.key in removedIds })
+        }
+    }
+
+    fun hideAdultPlaylist(id: String) {
+        val channels = loadChannels()
+        if (channels.none { it.playlistId == id }) return
+
+        saveChannels(
+            channels.map { channel ->
+                if (channel.playlistId == id && ADULT_GROUP !in channel.groups) {
+                    channel.copy(groups = channel.groups + ADULT_GROUP)
+                } else {
+                    channel
+                }
+            }
+        )
+    }
+
+    fun clearChannels() {
+        lastPlaylist = ""
     }
 
     fun favorites(): Set<String> = sp.getStringSet("favorites", emptySet()).orEmpty().toSet()
@@ -183,7 +297,59 @@ class Prefs(context: Context) {
         sp.edit().remove("resume").apply()
     }
 
-    private companion object {
-        const val MAX_TRACK_FOLDERS = 200
+    private fun migratePlaylists() {
+        if (sp.contains(KEY_PLAYLISTS)) return
+
+        val legacyUrl = sp.getString(KEY_LEGACY_PLAYLIST_URL, "").orEmpty().trim()
+        val migrated = if (legacyUrl.isBlank()) {
+            emptyList()
+        } else {
+            listOf(Playlist(LEGACY_PLAYLIST_ID, "Мой плейлист", legacyUrl))
+        }
+
+        playlists = migrated
+        if (migrated.isNotEmpty()) {
+            val oldChannels = loadChannels()
+            saveChannels(oldChannels.map { it.copy(playlistId = LEGACY_PLAYLIST_ID) })
+
+            val oldIds = oldChannels.map { it.id }.toSet()
+            if (oldIds.isNotEmpty()) {
+                val favorites = favorites().map { id ->
+                    if (id in oldIds) "$LEGACY_PLAYLIST_ID:$id" else id
+                }.toSet()
+                sp.edit().putStringSet("favorites", favorites).apply()
+
+                val resume = resumeItems()
+                if (resume.any { it.key in oldIds }) {
+                    saveResumeItems(
+                        resume.map { item ->
+                            if (item.key in oldIds) {
+                                item.copy(key = "$LEGACY_PLAYLIST_ID:${item.key}")
+                            } else {
+                                item
+                            }
+                        }
+                    )
+                }
+            }
+        } else {
+            clearChannels()
+        }
+        sp.edit()
+            .remove(KEY_LEGACY_PLAYLIST_URL)
+            .remove(KEY_PLAYLIST_DRAFT)
+            .apply()
+    }
+
+    companion object {
+        const val KEY_BACKGROUND_THEME = "background_theme"
+        const val KEY_BACKGROUND_DIM = "background_dim"
+        const val KEY_BACKGROUND_ANIMATED = "background_animated"
+        private const val KEY_PLAYLISTS = "playlists"
+        private const val KEY_LEGACY_PLAYLIST_URL = "playlist_url"
+        private const val KEY_PLAYLIST_DRAFT = "playlist_draft"
+        private const val LEGACY_PLAYLIST_ID = "legacy"
+        private const val ADULT_GROUP = "18+"
+        private const val MAX_TRACK_FOLDERS = 200
     }
 }

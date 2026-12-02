@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
+
+    <permission
+        android:name="ru.proektor.mediahub.permission.TORRENT_PLUGIN"
+        android:protectionLevel="signature" />
+
+    <uses-permission android:name="ru.proektor.mediahub.permission.TORRENT_PLUGIN" />
+
+    <application
+        android:allowBackup="false"
+        android:icon="@drawable/ic_torrent_plugin"
+        android:label="MediaHub Torrent"
+        android:supportsRtl="true"
+        android:usesCleartextTraffic="true">
+
+        <service
+            android:name=".TorrentPluginService"
+            android:exported="true"
+            android:label="MediaHub Torrent"
+            android:permission="ru.proektor.mediahub.permission.TORRENT_PLUGIN">
+            <intent-filter>
+                <action android:name="ru.proektor.mediahub.plugin.TORRENT" />
+                <action android:name="ru.proektor.mediahub.plugin.TORRENT_START" />
+                <action android:name="ru.proektor.mediahub.plugin.TORRENT_STOP" />
+            </intent-filter>
+        </service>
+
+        <activity
+            android:name=".PluginPermissionActivity"
+            android:exported="true"
+            android:label="MediaHub Torrent"
+            android:permission="ru.proektor.mediahub.permission.TORRENT_PLUGIN"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+    </application>
+
+</manifest>
