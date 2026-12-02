@@ -119,14 +119,6 @@
                         android:textSize="12sp" />
                 </LinearLayout>
 
-                <ImageView
-                    android:id="@+id/qrCode"
-                    android:layout_width="120dp"
-                    android:layout_height="120dp"
-                    android:layout_marginStart="12dp"
-                    android:importantForAccessibility="no"
-                    android:scaleType="fitCenter"
-                    android:visibility="gone" />
             </LinearLayout>
 
             <LinearLayout
@@ -253,6 +245,12 @@
                 style="@style/ActionButton"
                 android:layout_width="match_parent"
                 android:layout_marginTop="6dp" />
+
+            <Button
+                android:id="@+id/sheetAction5"
+                style="@style/ActionButton"
+                android:layout_width="match_parent"
+                android:layout_marginTop="6dp" />
         </LinearLayout>
     </FrameLayout>
 
@@ -315,6 +313,106 @@
                 android:layout_width="match_parent"
                 android:layout_marginTop="12dp"
                 android:text="@string/player_close" />
+        </LinearLayout>
+    </FrameLayout>
+
+    <FrameLayout
+        android:id="@+id/selectSheet"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@color/scrim"
+        android:clickable="true"
+        android:focusable="false"
+        android:tag="modal"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:id="@+id/selectPanel"
+            android:layout_width="720dp"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:background="@drawable/bg_card"
+            android:clickable="true"
+            android:focusable="false"
+            android:orientation="vertical"
+            android:padding="20dp">
+
+            <TextView
+                android:id="@+id/selectTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="2"
+                android:textColor="@color/text_primary"
+                android:textSize="18sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/selectMeta"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:textColor="@color/text_secondary"
+                android:textSize="13sp" />
+
+            <ru.proektor.mediahub.ui.MaxHeightScrollView
+                android:id="@+id/selectScroll"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:clipToPadding="false"
+                android:focusable="false">
+
+                <LinearLayout
+                    android:id="@+id/selectList"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+            </ru.proektor.mediahub.ui.MaxHeightScrollView>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/selectAll"
+                    style="@style/ActionButton"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:text="@string/torrents_select_all" />
+
+                <Button
+                    android:id="@+id/selectNone"
+                    style="@style/ActionButton"
+                    android:layout_width="0dp"
+                    android:layout_marginStart="8dp"
+                    android:layout_weight="1"
+                    android:text="@string/torrents_select_none" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/selectStart"
+                    style="@style/ActionButton"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:text="@string/torrents_download_selected" />
+
+                <Button
+                    android:id="@+id/selectClose"
+                    style="@style/ActionButton"
+                    android:layout_width="0dp"
+                    android:layout_marginStart="8dp"
+                    android:layout_weight="1"
+                    android:text="@string/player_close" />
+            </LinearLayout>
         </LinearLayout>
     </FrameLayout>
 </FrameLayout>

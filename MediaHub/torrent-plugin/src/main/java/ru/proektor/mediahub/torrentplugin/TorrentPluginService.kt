@@ -60,6 +60,16 @@ class TorrentPluginService : Service() {
                     executeCommand(message) { engine.add(link) }
                 }
 
+                TorrentPluginContract.MSG_SELECT_FILES -> {
+                    val hash = message.data?.getString(TorrentPluginContract.KEY_HASH).orEmpty()
+                    val indexes = message.data
+                        ?.getIntArray(TorrentPluginContract.KEY_FILE_INDEXES)
+                        ?.toSet()
+                        .orEmpty()
+                    val start = message.data?.getBoolean(TorrentPluginContract.KEY_START) ?: true
+                    executeCommand(message) { engine.selectFiles(hash, indexes, start) }
+                }
+
                 TorrentPluginContract.MSG_PAUSE -> {
                     val hash = message.data?.getString(TorrentPluginContract.KEY_HASH).orEmpty()
                     executeCommand(message) { engine.pause(hash) }

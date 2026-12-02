@@ -2,7 +2,7 @@ package ru.proektor.torrentplugin.api
 
 object TorrentPluginContract {
 
-    const val API_VERSION = 2
+    const val API_VERSION = 3
 
     const val ACTION_PLUGIN = "ru.proektor.mediahub.plugin.TORRENT"
     const val ACTION_START = "ru.proektor.mediahub.plugin.TORRENT_START"
@@ -26,9 +26,12 @@ object TorrentPluginContract {
     const val MSG_DELETE_FILES = 109
     const val MSG_DELETE_ALL = 110
     const val MSG_LIBRARY = 111
+    const val MSG_SELECT_FILES = 112
 
     const val KEY_STATUS = "status"
     const val KEY_ERROR = "error"
     const val KEY_LINK = "link"
     const val KEY_HASH = "hash"
+    const val KEY_FILE_INDEXES = "file_indexes"
+    const val KEY_START = "start"
 }

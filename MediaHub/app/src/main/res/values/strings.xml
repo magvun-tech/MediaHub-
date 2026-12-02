@@ -73,7 +73,6 @@
 
     <string name="torrents_title">Торренты</string>
     <string name="torrents_plugin_missing">Плагин Torrent не установлен. Установите torrent-plugin.apk на проектор.</string>
-    <string name="torrents_plugin_ready">Плагин Torrent готов</string>
     <string name="torrents_large_warning">Файл больше 10 ГБ — загрузка может занять много времени.</string>
     <string name="torrents_plugin_error">Плагин Torrent не отвечает</string>
     <string name="torrents_mode_off">Торрент-режим выключен</string>
@@ -83,9 +82,12 @@
     <string name="torrents_enable">Включить торрент-режим</string>
     <string name="torrents_disable">Выключить торрент-режим</string>
     <string name="torrents_toggle_failed">Не удалось запустить торрент-режим</string>
-    <string name="torrents_web_hint">Открой с телефона: %1$s</string>
+    <string name="torrents_web_hint">Телефон: %1$s</string>
     <string name="torrents_pin">PIN: %1$s</string>
-    <string name="torrents_save_path">Папка: %1$s</string>
+    <string name="torrents_free_space">Свободно %1$s из %2$s</string>
+    <string name="torrents_progress_of">%1$s из %2$s</string>
+    <string name="torrents_selected_size">выбрано %1$s из %2$s</string>
+    <string name="torrents_awaiting_selection">Скачивание не начато. Выберите файлы и запустите загрузку.</string>
     <string name="torrents_permission">Разрешить запись на USB-диск</string>
     <string name="torrents_empty">Пока нет загрузок. Добавь magnet с телефона.</string>
     <string name="torrents_connecting">Подключение к плагину…</string>
@@ -114,6 +116,14 @@
     <string name="torrents_delete_files">Удалить файлы</string>
     <string name="torrents_forget">Убрать торрент</string>
     <string name="torrents_delete_all">Удалить всё</string>
+    <string name="torrents_select_files">Выбрать файлы</string>
+    <string name="torrents_select_all">Все</string>
+    <string name="torrents_select_none">Ничего</string>
+    <string name="torrents_download_selected">Скачать выбранные</string>
+    <string name="torrents_download_all">Скачать все</string>
+    <string name="torrents_selected_count">Выбрано: %1$d из %2$d · %3$s</string>
+    <string name="torrents_select_empty">Выберите хотя бы один файл</string>
+    <string name="torrents_selection_started">Загрузка запущена</string>
     <string name="torrents_pause">Пауза</string>
     <string name="torrents_resume">Продолжить</string>
     <string name="torrents_download_again">Скачать снова</string>
@@ -141,6 +151,7 @@
     <string name="torrents_no_files">Файлы ещё не скачаны</string>
     <string name="torrents_summary">Качается: %1$d · пауза: %2$d · готово: %3$d · на диске: %4$d</string>
     <string name="torrents_summary_size">%1$s · %2$s</string>
+    <string name="torrents_summary_speed">%1$s · скорость: %2$s</string>
     <string name="torrents_no_root">Папка загрузок не найдена.</string>
     <string name="torrents_group_files">Файлы: %1$d</string>
 

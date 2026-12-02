@@ -7,7 +7,9 @@ import java.io.File
 
 data class StoredFile(
     val path: String,
-    val size: Long
+    val size: Long,
+    val index: Int = -1,
+    val wanted: Boolean = true
 )
 
 data class StoredTorrent(
@@ -20,7 +22,8 @@ data class StoredTorrent(
     val savePath: String = "",
     val files: List<StoredFile> = emptyList(),
     val detached: Boolean = false,
-    val finished: Boolean = false
+    val finished: Boolean = false,
+    val awaitingSelection: Boolean = false
 )
 
 class TorrentStore(context: Context) {
@@ -51,7 +54,8 @@ class TorrentStore(context: Context) {
                             savePath = item.optString("savePath"),
                             files = readFiles(item.optJSONArray("files")),
                             detached = item.optBoolean("detached"),
-                            finished = item.optBoolean("finished")
+                            finished = item.optBoolean("finished"),
+                            awaitingSelection = item.optBoolean("awaitingSelection")
                         )
                     )
                 }
@@ -74,6 +78,7 @@ class TorrentStore(context: Context) {
                     .put("files", writeFiles(item.files))
                     .put("detached", item.detached)
                     .put("finished", item.finished)
+                    .put("awaitingSelection", item.awaitingSelection)
             )
         }
         prefs.edit().putString(KEY_TORRENTS, array.toString()).apply()
@@ -86,7 +91,14 @@ class TorrentStore(context: Context) {
                 val item = array.optJSONObject(index) ?: continue
                 val path = item.optString("path")
                 if (path.isBlank()) continue
-                add(StoredFile(path, item.optLong("size")))
+                add(
+                    StoredFile(
+                        path = path,
+                        size = item.optLong("size"),
+                        index = item.optInt("index", index),
+                        wanted = item.optBoolean("wanted", true)
+                    )
+                )
             }
         }
     }
@@ -98,6 +110,8 @@ class TorrentStore(context: Context) {
                 JSONObject()
                     .put("path", file.path)
                     .put("size", file.size)
+                    .put("index", file.index)
+                    .put("wanted", file.wanted)
             )
         }
         return array

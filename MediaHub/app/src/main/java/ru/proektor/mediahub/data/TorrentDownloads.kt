@@ -14,7 +14,9 @@ object TorrentDownloads {
         val title: String,
         val size: Long,
         val duration: Long,
-        val present: Boolean
+        val present: Boolean,
+        val done: Long = 0L,
+        val progress: Double = 0.0
     )
 
     data class DiskEntry(
@@ -32,7 +34,11 @@ object TorrentDownloads {
 
     data class TorrentFile(
         val path: String,
-        val size: Long
+        val size: Long,
+        val index: Int = -1,
+        val wanted: Boolean = true,
+        val done: Long = 0L,
+        val progress: Double = 0.0
     )
 
     data class TorrentRecord(
@@ -44,8 +50,11 @@ object TorrentDownloads {
         val paused: Boolean,
         val detached: Boolean,
         val finished: Boolean,
+        val awaitingSelection: Boolean,
         val progress: Double,
         val size: Long,
+        val wantedSize: Long,
+        val wantedFiles: Int,
         val done: Long,
         val addedAt: Long,
         val downloadRate: Long,
@@ -75,7 +84,10 @@ object TorrentDownloads {
         val path: String,
         val directory: Boolean,
         val size: Long,
+        val wantedSize: Long,
+        val wantedFiles: Int,
         val presentSize: Long,
+        val done: Long,
         val modified: Long,
         val duration: Long,
         val location: String,
@@ -88,6 +100,7 @@ object TorrentDownloads {
         val peers: Int,
         val seeds: Int,
         val error: String,
+        val awaitingSelection: Boolean,
         val parts: List<Part>
     )
 
@@ -163,9 +176,14 @@ object TorrentDownloads {
                 paused = item.optBoolean("paused"),
                 detached = item.optBoolean("detached"),
                 finished = item.optBoolean("finished"),
+                awaitingSelection = item.optBoolean("awaitingSelection"),
                 progress = item.optDouble("progress", 0.0).coerceIn(0.0, 1.0),
                 size = item.optLong("size").takeIf { it > 0L }
                     ?: files.sumOf { it.size },
+                wantedSize = item.optLong("wantedSize").takeIf { it > 0L }
+                    ?: (item.optLong("size").takeIf { it > 0L }
+                        ?: files.sumOf { it.size }),
+                wantedFiles = item.optInt("wantedFiles", files.count { it.wanted }),
                 done = item.optLong("done"),
                 addedAt = item.optLong("addedAt"),
                 downloadRate = item.optLong("downloadRate"),
@@ -207,7 +225,14 @@ object TorrentDownloads {
                 record.state == "finished"
             val parts = sortParts(videoFiles.map { file ->
                 val actual = absolute(savePath, file.path)
-                val present = actual.isFile && completed
+                val fileProgress = if (completed && file.wanted && file.progress <= 0.0) {
+                    1.0
+                } else {
+                    file.progress
+                }
+                val fileDone = file.done.takeIf { it > 0L }
+                    ?: (fileProgress * file.size).toLong()
+                val present = actual.isFile && fileProgress >= 1.0
                 val duration = if (present) {
                     MediaDurations.get(context, actual)
                 } else {
@@ -216,9 +241,11 @@ object TorrentDownloads {
                 Part(
                     path = actual.absolutePath,
                     title = prettyName(actual.nameWithoutExtension),
-                    size = if (actual.isFile) actual.length() else file.size,
+                    size = file.size.takeIf { it > 0L } ?: actual.length(),
                     duration = duration,
-                    present = present
+                    present = present,
+                    done = fileDone,
+                    progress = fileProgress
                 )
             })
 
@@ -233,8 +260,9 @@ object TorrentDownloads {
                 }
             }
 
-            val presentFiles = expected.count { absolute(savePath, it.path).isFile }
-            val allPresent = expected.isNotEmpty() && presentFiles == expected.size
+            val wanted = expected.filter { it.wanted }
+            val presentFiles = wanted.count { absolute(savePath, it.path).isFile }
+            val allPresent = wanted.isNotEmpty() && presentFiles == wanted.size
             val presentSize = expected.sumOf { file ->
                 val actual = absolute(savePath, file.path)
                 if (actual.isFile) actual.length() else 0L
@@ -265,7 +293,10 @@ object TorrentDownloads {
                 path = path,
                 directory = parts.size > 1,
                 size = record.size.takeIf { it > 0L } ?: expected.sumOf { it.size },
+                wantedSize = record.wantedSize,
+                wantedFiles = record.wantedFiles,
                 presentSize = presentSize,
+                done = record.done,
                 modified = record.addedAt,
                 duration = duration,
                 location = location(savePath),
@@ -278,6 +309,7 @@ object TorrentDownloads {
                 peers = record.peers,
                 seeds = record.seeds,
                 error = record.error,
+                awaitingSelection = record.awaitingSelection,
                 parts = parts
             )
         }
@@ -291,7 +323,10 @@ object TorrentDownloads {
                 path = entry.path,
                 directory = entry.directory,
                 size = entry.size,
+                wantedSize = entry.size,
+                wantedFiles = entry.videoCount,
                 presentSize = entry.size,
+                done = entry.size,
                 modified = entry.modified,
                 duration = entry.duration,
                 location = location(entry.path),
@@ -304,6 +339,7 @@ object TorrentDownloads {
                 peers = 0,
                 seeds = 0,
                 error = "",
+                awaitingSelection = false,
                 parts = entry.parts
             )
         }
@@ -326,10 +362,11 @@ object TorrentDownloads {
         if (finished) {
             return if (record.files.isEmpty() || allPresent) State.READY else State.MISSING_FILES
         }
-        if (record.paused) return State.PAUSED
         if (record.state.startsWith("checking")) return State.CHECKING
         if (record.state == "downloading_metadata") return State.METADATA
-        if (record.state == "downloading" || record.progress > 0.0) return State.DOWNLOADING
+        if (record.state == "downloading") return State.DOWNLOADING
+        if (record.paused || record.state == "paused") return State.PAUSED
+        if (record.progress > 0.0) return State.DOWNLOADING
         if (record.metadata) return State.WAITING
         return State.METADATA
     }
@@ -361,7 +398,16 @@ object TorrentDownloads {
             val item = array.optJSONObject(index) ?: continue
             val path = item.optString("path")
             if (path.isBlank()) continue
-            add(TorrentFile(path, item.optLong("size")))
+            add(
+                TorrentFile(
+                    path = path,
+                    size = item.optLong("size"),
+                    index = item.optInt("index", -1),
+                    wanted = item.optBoolean("wanted", true),
+                    done = item.optLong("done"),
+                    progress = item.optDouble("progress", 0.0).coerceIn(0.0, 1.0)
+                )
+            )
         }
     }
 

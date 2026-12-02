@@ -17,6 +17,7 @@ import org.json.JSONObject
 import ru.proektor.mediahub.R
 import ru.proektor.mediahub.data.TorrentPluginClient
 import ru.proektor.mediahub.util.QrCode
+import ru.proektor.mediahub.util.formatSize
 
 class TorrentModePanel(
     private val fragment: Fragment,
@@ -174,7 +175,7 @@ class TorrentModePanel(
     private fun render(json: JSONObject) {
         running = json.optBoolean("running", false)
         val statusError = json.optString("error")
-        pluginState.text = fragment.getString(R.string.torrents_plugin_ready)
+        pluginState.text = ""
         setText(
             modeState,
             when {
@@ -211,11 +212,16 @@ class TorrentModePanel(
         )
         QrCode.show(qr, if (running) QrCode.loginLink(url, pinValue) else "")
 
-        val path = json.optString("savePath")
+        val freeSpace = json.optLong("freeSpace")
+        val totalSpace = json.optLong("totalSpace")
         setText(
             savePath,
-            if (path.isNotBlank()) {
-                fragment.getString(R.string.torrents_save_path, path)
+            if (freeSpace > 0L && totalSpace > 0L) {
+                fragment.getString(
+                    R.string.torrents_free_space,
+                    formatSize(freeSpace),
+                    formatSize(totalSpace)
+                )
             } else {
                 ""
             }
@@ -237,7 +243,7 @@ class TorrentModePanel(
     }
 
     private fun renderOff() {
-        pluginState.text = fragment.getString(R.string.torrents_plugin_ready)
+        pluginState.text = ""
         setText(modeState, fragment.getString(R.string.torrents_mode_off))
         toggle.text = fragment.getString(R.string.torrents_enable)
         toggle.isEnabled = true

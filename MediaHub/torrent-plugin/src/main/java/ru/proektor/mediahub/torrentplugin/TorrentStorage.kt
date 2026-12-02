@@ -33,7 +33,7 @@ object TorrentStorage {
             fallback.mkdirs()
             return Location(
                 fallback,
-                "Нет разрешения на запись. Файлы сохраняются во внутреннюю папку приложения.",
+                null,
                 needsPermission = true
             )
         }
@@ -54,7 +54,7 @@ object TorrentStorage {
             if (writable(directory)) {
                 return Location(
                     directory,
-                    "Прямая запись на USB-накопитель недоступна. Файлы сохраняются в папку приложения на нём.",
+                    freeSpaceWarning(directory),
                     needsPermission = false
                 )
             }
@@ -63,12 +63,7 @@ object TorrentStorage {
         val public = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES)
         val directory = File(public, FOLDER)
         directory.mkdirs()
-        val warning = if (volumes.isEmpty()) {
-            "USB-накопитель не найден. Загрузки идут во внутреннюю память."
-        } else {
-            "USB-накопитель найден, но запись недоступна. Загрузки идут во внутреннюю память."
-        }
-        return Location(directory, warning, needsPermission = false)
+        return Location(directory, freeSpaceWarning(directory), needsPermission = false)
     }
 
     private fun writable(directory: File): Boolean {

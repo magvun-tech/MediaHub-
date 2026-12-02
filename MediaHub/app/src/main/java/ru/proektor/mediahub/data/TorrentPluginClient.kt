@@ -134,6 +134,14 @@ class TorrentPluginClient(private val context: Context) {
         })
     }
 
+    fun selectFiles(hash: String, indexes: Set<Int>, start: Boolean) {
+        send(TorrentPluginContract.MSG_SELECT_FILES, Bundle().apply {
+            putString(TorrentPluginContract.KEY_HASH, hash)
+            putIntArray(TorrentPluginContract.KEY_FILE_INDEXES, indexes.toIntArray())
+            putBoolean(TorrentPluginContract.KEY_START, start)
+        })
+    }
+
     fun pause(hash: String) {
         sendCommand(TorrentPluginContract.MSG_PAUSE, hash)
     }
