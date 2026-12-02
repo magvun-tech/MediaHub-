@@ -1689,6 +1689,15 @@ try {
                     launched = $false
                 }
             }
+            if ($Smoke) {
+                $deployData = $script:Result["data"]
+                Invoke-Smoke -Tools $tools -Config $script:Config -DeviceInfo $deviceInfo
+                $smokeData = $script:Result["data"]
+                $script:Result["data"] = [ordered]@{
+                    deploy = $deployData
+                    smoke = $smokeData
+                }
+            }
             $script:Result["ok"] = $true
         }
         "devices" {
