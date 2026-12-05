@@ -5,8 +5,10 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
@@ -16,8 +18,6 @@ import android.os.Looper
 import android.os.Message
 import android.os.Messenger
 import android.os.PowerManager
-import android.os.storage.StorageManager
-import android.os.storage.StorageVolume
 import androidx.core.app.NotificationCompat
 import fi.iki.elonen.NanoHTTPD
 import org.json.JSONObject
@@ -38,10 +38,9 @@ class TorrentPluginService : Service() {
     @Volatile private var serviceError = ""
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
-    private var storageManager: StorageManager? = null
 
-    private val storageCallback = object : StorageManager.StorageVolumeCallback() {
-        override fun onStateChanged(volume: StorageVolume) {
+    private val storageReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
             runCatching { executor.execute { runCatching { engine.onStorageChanged() } } }
         }
     }
@@ -59,6 +58,8 @@ class TorrentPluginService : Service() {
                 }
 
                 TorrentPluginContract.MSG_STOP -> {
+                    serviceError = ""
+                    clearStorageError()
                     stopTorrentSessionInternal()
                     reply(message)
                     stopSelf()
@@ -124,10 +125,11 @@ class TorrentPluginService : Service() {
     override fun onCreate() {
         super.onCreate()
         engine = TorrentEngine(this)
-        storageManager = getSystemService(Context.STORAGE_SERVICE) as? StorageManager
-        runCatching {
-            storageManager?.registerStorageVolumeCallback(mainExecutor, storageCallback)
+        serviceError = loadStorageError()
+        engine.onStorageLost = {
+            runCatching { executor.execute { failTorrentSession(STORAGE_LOST_MESSAGE) } }
         }
+        registerStorageReceiver()
         createChannel()
     }
 
@@ -143,8 +145,7 @@ class TorrentPluginService : Service() {
     override fun onBind(intent: Intent?): IBinder = messenger.binder
 
     override fun onDestroy() {
-        runCatching { storageManager?.unregisterStorageVolumeCallback(storageCallback) }
-        storageManager = null
+        runCatching { unregisterReceiver(storageReceiver) }
         stopTorrentSessionInternal()
         executor.shutdownNow()
         super.onDestroy()
@@ -155,6 +156,7 @@ class TorrentPluginService : Service() {
         started = true
         pin = loadOrCreatePin()
         serviceError = ""
+        clearStorageError()
 
         startForeground(NOTIFICATION_ID, buildNotification())
         acquireLocks()
@@ -163,6 +165,12 @@ class TorrentPluginService : Service() {
             engine.start()
             if (!started) {
                 engine.stop()
+                return@execute
+            }
+            if (!engine.isRunning()) {
+                failTorrentSession(
+                    engine.errorMessage().ifBlank { NO_STORAGE_MESSAGE }
+                )
                 return@execute
             }
             val candidate = startServer()
@@ -179,7 +187,17 @@ class TorrentPluginService : Service() {
         }
     }
 
+    private fun failTorrentSession(message: String) {
+        if (!started) return
+        serviceError = message
+        persistStorageError(message)
+        stopTorrentSessionInternal()
+        stopSelf()
+    }
+
     private fun stopTorrentSession() {
+        serviceError = ""
+        clearStorageError()
         if (!started) {
             stopSelf()
             return
@@ -209,6 +227,36 @@ class TorrentPluginService : Service() {
             .putString(KEY_PIN_DAY, today)
             .apply()
         return generated
+    }
+
+    private fun loadStorageError(): String =
+        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_LAST_ERROR, "")
+            .orEmpty()
+
+    private fun registerStorageReceiver() {
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_MEDIA_UNMOUNTED)
+            addAction(Intent.ACTION_MEDIA_EJECT)
+            addAction(Intent.ACTION_MEDIA_REMOVED)
+            addAction(Intent.ACTION_MEDIA_BAD_REMOVAL)
+            addDataScheme("file")
+        }
+        runCatching { registerReceiver(storageReceiver, filter) }
+    }
+
+    private fun persistStorageError(message: String) {
+        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_LAST_ERROR, message)
+            .apply()
+    }
+
+    private fun clearStorageError() {
+        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .remove(KEY_LAST_ERROR)
+            .apply()
     }
 
     private fun startServer(): TorrentWebServer? {
@@ -336,6 +384,11 @@ class TorrentPluginService : Service() {
         const val PREFS_NAME = "torrent_plugin"
         const val KEY_PIN = "web_pin"
         const val KEY_PIN_DAY = "web_pin_day"
+        const val KEY_LAST_ERROR = "last_storage_error"
+        const val NO_STORAGE_MESSAGE =
+            "Внешний накопитель не найден. Подключите SSD и включите торрент-режим снова."
+        const val STORAGE_LOST_MESSAGE =
+            "Накопитель отключён — торрент-режим выключен. Подключите SSD и включите режим снова."
         const val DAY_FORMAT = "yyyyMMdd"
         val PIN_PATTERN = Regex("\\d{6}")
         val PORT_RANGE = 8080..8090

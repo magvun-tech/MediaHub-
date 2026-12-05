@@ -50,10 +50,9 @@ class TorrentEngine(context: Context) {
     @Volatile private var starting = false
     private var error: String = ""
     private var savePath: String = ""
-    private var savePathRemovable = false
-    private var storageNote: String = ""
     private var runtimeWarning: String = ""
     private var needsPermission = false
+    var onStorageLost: (() -> Unit)? = null
     private var finishedRingtone: Ringtone? = null
     private var lastFinishedSoundAt = 0L
     private val handles = LinkedHashMap<String, TorrentHandle>()
@@ -109,20 +108,18 @@ class TorrentEngine(context: Context) {
             if (started) return
             stopping = false
             starting = true
+            needsPermission = !TorrentStorage.hasPermission(appContext)
 
             val location = runCatching { TorrentStorage.resolve(appContext) }.getOrElse { failure ->
                 error = failure.message ?: failure.javaClass.simpleName
                 savePath = ""
-                storageNote = ""
                 runtimeWarning = ""
                 starting = false
                 return
             }
             savePath = location.directory.absolutePath
-            savePathRemovable = location.removable
-            storageNote = if (location.removable) "" else INTERNAL_STORAGE_NOTE
             runtimeWarning = ""
-            needsPermission = location.needsPermission
+            needsPermission = false
 
             try {
                 val settings = SettingsPack()
@@ -200,6 +197,7 @@ class TorrentEngine(context: Context) {
             persist()
             started = false
             stopping = false
+            runtimeWarning = ""
             session.removeListener(finishedListener)
             session.removeListener(metadataListener)
             runCatching { session.stop() }
@@ -211,8 +209,11 @@ class TorrentEngine(context: Context) {
         }
     }
 
+    fun isRunning(): Boolean = synchronized(lock) { started }
+
+    fun errorMessage(): String = synchronized(lock) { error }
+
     fun onStorageChanged() {
-        refreshSavePath()
         checkStorage()
     }
 
@@ -476,7 +477,7 @@ class TorrentEngine(context: Context) {
             .put("savePath", savePath)
             .put("freeSpace", freeSpace)
             .put("totalSpace", totalSpace)
-            .put("warning", warningText())
+            .put("warning", runtimeWarning)
             .put("needsStoragePermission", needsPermission)
             .put("dhtRunning", false)
             .put("dhtNodes", 0)
@@ -489,7 +490,9 @@ class TorrentEngine(context: Context) {
         synchronized(lock) {
             if (!started) return null
             val entry = entries[hash] ?: return null
-            if (!TorrentStorage.available(appContext, entry.savePath.ifBlank { savePath })) {
+            val target = entry.savePath.ifBlank { savePath }
+            if (!TorrentStorage.isExternalPath(target)) return null
+            if (!TorrentStorage.available(appContext, target)) {
                 runtimeWarning = STORAGE_LOST_WARNING
                 statusCache = null
                 return null
@@ -843,13 +846,13 @@ class TorrentEngine(context: Context) {
 
             if (changed) persist()
 
-            val (freeSpace, totalSpace) = storageSpace()
+            val (freeSpace, totalSpace) = if (started) storageSpace() else 0L to 0L
             return JSONObject()
                 .put("running", started)
                 .put("savePath", savePath)
                 .put("freeSpace", freeSpace)
                 .put("totalSpace", totalSpace)
-                .put("warning", warningText())
+                .put("warning", runtimeWarning)
                 .put("needsStoragePermission", needsPermission)
                 .put("dhtRunning", started && runCatching { session.isDhtRunning() }.getOrDefault(false))
                 .put("dhtNodes", if (started) runCatching { session.dhtNodes() }.getOrDefault(0) else 0)
@@ -934,6 +937,13 @@ class TorrentEngine(context: Context) {
         if (entry.detached) return
         try {
             val target = entry.savePath.ifBlank { savePath }
+            if (!TorrentStorage.isExternalPath(target)) {
+                if (!entry.paused) {
+                    entries[entry.hash] = entry.copy(paused = true)
+                    persist()
+                }
+                return
+            }
             val blocked = storageBlockReason(target)
             if (blocked != null) {
                 runtimeWarning = blocked
@@ -1193,33 +1203,18 @@ class TorrentEngine(context: Context) {
     private fun wantedSignature(files: List<StoredFile>): String =
         files.joinToString(",") { "${it.index}:${if (it.wanted) 1 else 0}" }
 
-    private fun refreshSavePath() {
-        synchronized(lock) {
-            if (!started || savePathRemovable) return
-            if (!TorrentStorage.available(appContext, savePath)) return
-        }
-        val location = runCatching { TorrentStorage.resolve(appContext) }.getOrNull() ?: return
-        if (!location.removable) return
-        val free = runCatching { StatFs(location.directory.absolutePath).availableBytes }.getOrDefault(0L)
-        if (free < MIN_FREE_BYTES) return
-        synchronized(lock) {
-            if (!started || savePathRemovable) return
-            savePath = location.directory.absolutePath
-            savePathRemovable = true
-            storageNote = ""
-            needsPermission = location.needsPermission
-            statusCache = null
-        }
-    }
-
     private fun checkStorage() {
         val paused = ArrayList<String>()
+        var lostNow = false
         synchronized(lock) {
             if (!started || stopping) return
             val targets = buildSet {
                 if (savePath.isNotBlank()) add(savePath)
                 entries.values.forEach { entry ->
-                    if (!entry.detached) add(entry.savePath.ifBlank { savePath })
+                    if (!entry.detached) {
+                        val target = entry.savePath.ifBlank { savePath }
+                        if (TorrentStorage.isExternalPath(target)) add(target)
+                    }
                 }
             }.filter { it.isNotBlank() }
 
@@ -1234,6 +1229,8 @@ class TorrentEngine(context: Context) {
                 else -> ""
             }
             val warningChanged = nextWarning != runtimeWarning
+            lostNow = nextWarning == STORAGE_LOST_WARNING &&
+                runtimeWarning != STORAGE_LOST_WARNING
             runtimeWarning = nextWarning
 
             entries.values.toList().forEach { entry ->
@@ -1252,12 +1249,8 @@ class TorrentEngine(context: Context) {
             }
         }
         paused.forEach { hash -> handle(hash)?.let(::pauseHandle) }
+        if (lostNow) runCatching { onStorageLost?.invoke() }
     }
-
-    private fun warningText(): String = listOf(storageNote, runtimeWarning)
-        .filter { it.isNotBlank() }
-        .distinct()
-        .joinToString(" ")
 
     private fun storageBlockReason(target: String): String? {
         if (!TorrentStorage.available(appContext, target)) return STORAGE_LOST_WARNING
@@ -1266,6 +1259,9 @@ class TorrentEngine(context: Context) {
     }
 
     private fun requireStorage(target: String) {
+        if (!TorrentStorage.isExternalPath(target)) {
+            throw IllegalStateException(INTERNAL_STORAGE_DISABLED)
+        }
         val reason = storageBlockReason(target) ?: return
         runtimeWarning = reason
         statusCache = null
@@ -1279,9 +1275,7 @@ class TorrentEngine(context: Context) {
     }
 
     private fun deleteStoredFiles(entry: StoredTorrent) {
-        val fallback = savePath.ifBlank {
-            TorrentStorage.resolve(appContext).directory.absolutePath
-        }
+        val fallback = savePath.ifBlank { appContext.filesDir.absolutePath }
         val root = File(entry.savePath.ifBlank { fallback })
         val shared = synchronized(lock) {
             entries.values
@@ -1368,10 +1362,10 @@ class TorrentEngine(context: Context) {
         const val RESUME_SAVE_INTERVAL_MS = 30_000L
         const val STORAGE_CHECK_INTERVAL_MS = 3_000L
         const val MIN_FREE_BYTES = 512L * 1024L * 1024L
-        const val INTERNAL_STORAGE_NOTE =
-            "Внешний накопитель не найден — загрузки сохраняются во внутреннюю память."
         const val STORAGE_LOST_WARNING =
-            "Накопитель отключён — загрузки на нём приостановлены. Подключите диск и нажмите «Продолжить»."
+            "Накопитель отключён — загрузки приостановлены."
+        const val INTERNAL_STORAGE_DISABLED =
+            "Загрузки во внутреннюю память отключены. Подключите внешний накопитель."
         const val LOW_SPACE_WARNING =
             "Мало свободного места на накопителе — загрузки приостановлены."
     }

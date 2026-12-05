@@ -15,9 +15,7 @@ object TorrentStorage {
     private const val FOLDER = "MediaHubTorrents"
 
     data class Location(
-        val directory: File,
-        val needsPermission: Boolean,
-        val removable: Boolean
+        val directory: File
     )
 
     fun hasPermission(context: Context): Boolean =
@@ -27,25 +25,13 @@ object TorrentStorage {
         ) == PackageManager.PERMISSION_GRANTED
 
     fun resolve(context: Context): Location {
-        if (!hasPermission(context)) {
-            val fallback = File(context.getExternalFilesDir(null) ?: context.filesDir, FOLDER)
-            fallback.mkdirs()
-            return Location(
-                fallback,
-                needsPermission = true,
-                removable = false
-            )
-        }
-
         val volumes = removableVolumes(context)
-        volumes.forEach { root ->
-            val directory = File(root, FOLDER)
-            if (writable(directory)) {
-                return Location(
-                    directory,
-                    needsPermission = false,
-                    removable = true
-                )
+        if (hasPermission(context)) {
+            volumes.forEach { root ->
+                val directory = File(root, FOLDER)
+                if (writable(directory)) {
+                    return Location(directory)
+                }
             }
         }
 
@@ -55,22 +41,21 @@ object TorrentStorage {
                 ?: continue
             val directory = File(appDir, FOLDER)
             if (writable(directory)) {
-                return Location(
-                    directory,
-                    needsPermission = false,
-                    removable = true
-                )
+                return Location(directory)
             }
         }
 
-        val public = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES)
-        val directory = File(public, FOLDER)
-        directory.mkdirs()
-        return Location(
-            directory,
-            needsPermission = false,
-            removable = false
+        throw IllegalStateException(
+            "Внешний накопитель не найден или недоступен для записи. Подключите SSD и повторите."
         )
+    }
+
+    fun isExternalPath(path: String): Boolean {
+        if (path.isBlank()) return false
+        val primary = Environment.getExternalStorageDirectory().absolutePath
+        if (path == primary || path.startsWith(primary + File.separator)) return false
+        if (path.startsWith("/storage/emulated/")) return false
+        return path.startsWith("/storage/")
     }
 
     fun available(context: Context, path: String): Boolean {
