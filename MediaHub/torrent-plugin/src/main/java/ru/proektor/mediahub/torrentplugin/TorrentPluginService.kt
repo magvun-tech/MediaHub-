@@ -16,6 +16,8 @@ import android.os.Looper
 import android.os.Message
 import android.os.Messenger
 import android.os.PowerManager
+import android.os.storage.StorageManager
+import android.os.storage.StorageVolume
 import androidx.core.app.NotificationCompat
 import fi.iki.elonen.NanoHTTPD
 import org.json.JSONObject
@@ -36,6 +38,13 @@ class TorrentPluginService : Service() {
     @Volatile private var serviceError = ""
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
+    private var storageManager: StorageManager? = null
+
+    private val storageCallback = object : StorageManager.StorageVolumeCallback() {
+        override fun onStateChanged(volume: StorageVolume) {
+            runCatching { executor.execute { runCatching { engine.onStorageChanged() } } }
+        }
+    }
 
     private val handler = object : Handler(Looper.getMainLooper()) {
         override fun handleMessage(message: Message) {
@@ -115,6 +124,10 @@ class TorrentPluginService : Service() {
     override fun onCreate() {
         super.onCreate()
         engine = TorrentEngine(this)
+        storageManager = getSystemService(Context.STORAGE_SERVICE) as? StorageManager
+        runCatching {
+            storageManager?.registerStorageVolumeCallback(mainExecutor, storageCallback)
+        }
         createChannel()
     }
 
@@ -130,6 +143,8 @@ class TorrentPluginService : Service() {
     override fun onBind(intent: Intent?): IBinder = messenger.binder
 
     override fun onDestroy() {
+        runCatching { storageManager?.unregisterStorageVolumeCallback(storageCallback) }
+        storageManager = null
         stopTorrentSessionInternal()
         executor.shutdownNow()
         super.onDestroy()
@@ -245,6 +260,8 @@ class TorrentPluginService : Service() {
             .joinToString(" ")
         data.put("running", started)
         data.put("webUrl", server?.lanUrl.orEmpty())
+        data.put("localUrl", server?.localUrl.orEmpty())
+        data.put("stream", TorrentStreamExperiment.ENABLED)
         data.put("pin", pin)
         data.put("error", error)
         data.put("pluginApiVersion", TorrentPluginContract.API_VERSION)

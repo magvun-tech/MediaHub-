@@ -11,7 +11,11 @@ internal enum class EggLayer {
     FRONT
 }
 
-internal enum class EasterEgg(val layer: EggLayer, val seconds: Float) {
+internal enum class EasterEgg(
+    val layer: EggLayer,
+    val seconds: Float,
+    val sunsetOnly: Boolean = false
+) {
     DOG_PEE(EggLayer.BACK, 11f),
     GULL_THEFT(EggLayer.FRONT, 9f),
     SHARK_FIN(EggLayer.SEA, 13f),
@@ -31,7 +35,17 @@ internal enum class EasterEgg(val layer: EggLayer, val seconds: Float) {
     FLAMINGO_SANDAL(EggLayer.BACK, 10f),
     STARFISH_TAN(EggLayer.BACK, 11f),
     PINEAPPLE_DROP(EggLayer.BACK, 10f),
-    CRAB_CASTLE(EggLayer.BACK, 13f)
+    CRAB_CASTLE(EggLayer.BACK, 13f),
+    GUST(EggLayer.BACK, 4f),
+    LEAF_FALL(EggLayer.BACK, 6f),
+    BIRDS_ROOST(EggLayer.BACK, 8f),
+    GREEN_FLASH(EggLayer.SKY, 3f, sunsetOnly = true),
+    CLOUD_RAYS(EggLayer.SKY, 8f, sunsetOnly = true),
+    SUN_GLINT(EggLayer.SEA, 3f),
+    SUN_PATH(EggLayer.SEA, 5f, sunsetOnly = true),
+    BOAT_LANTERN(EggLayer.BACK, 8f),
+    POLLEN(EggLayer.FRONT, 8f),
+    LIGHTHOUSE(EggLayer.SKY, 6f)
 }
 
 internal data class EasterEggFrame(val egg: EasterEgg, val seconds: Float)
@@ -79,14 +93,20 @@ internal class EasterEggDirector {
 
     private fun pick(activity: BeachActivity): EasterEgg {
         val related = PREFERRED[activity].orEmpty()
-        val pool = if (related.isNotEmpty() && random.nextFloat() < 0.6f) {
+        val source = if (related.isNotEmpty() && random.nextFloat() < 0.6f) {
             related
         } else {
             EasterEgg.values().toList()
         }
+        val pool = source.filter { !it.sunsetOnly || preparedTheme == BackgroundTheme.DANDY_SUNSET }
+        val candidates = pool.ifEmpty {
+            EasterEgg.values().filter {
+                !it.sunsetOnly || preparedTheme == BackgroundTheme.DANDY_SUNSET
+            }
+        }
         while (true) {
-            val candidate = pool[random.nextInt(pool.size)]
-            if (candidate != previous || pool.size == 1) return candidate
+            val candidate = candidates[random.nextInt(candidates.size)]
+            if (candidate != previous || candidates.size == 1) return candidate
         }
     }
 
@@ -98,16 +118,19 @@ internal class EasterEggDirector {
         val PREFERRED: Map<BeachActivity, List<EasterEgg>> = mapOf(
             BeachActivity.KITE to listOf(
                 EasterEgg.COCONUT_BONK,
-                EasterEgg.DRONE_DELIVERY
+                EasterEgg.DRONE_DELIVERY,
+                EasterEgg.GUST
             ),
             BeachActivity.RUN to listOf(
                 EasterEgg.DOG_PEE,
-                EasterEgg.CRAB_LUGGAGE
+                EasterEgg.CRAB_LUGGAGE,
+                EasterEgg.GUST
             ),
             BeachActivity.SANDCASTLE to listOf(
                 EasterEgg.ROOMBA_CRAB,
                 EasterEgg.CRAB_CASTLE,
-                EasterEgg.CRAB_LUGGAGE
+                EasterEgg.CRAB_LUGGAGE,
+                EasterEgg.GUST
             ),
             BeachActivity.SWIM to listOf(
                 EasterEgg.SHARK_FIN,
@@ -123,20 +146,28 @@ internal class EasterEggDirector {
                 EasterEgg.GULL_THEFT,
                 EasterEgg.ANT_PICNIC,
                 EasterEgg.FLAMINGO_SANDAL,
-                EasterEgg.PINEAPPLE_DROP
+                EasterEgg.PINEAPPLE_DROP,
+                EasterEgg.POLLEN,
+                EasterEgg.BIRDS_ROOST
             ),
             BeachActivity.FISHING to listOf(
                 EasterEgg.FISH_JUMP,
-                EasterEgg.PELICAN_CHOKE
+                EasterEgg.PELICAN_CHOKE,
+                EasterEgg.SUN_GLINT,
+                EasterEgg.SUN_PATH
             ),
             BeachActivity.BOAT to listOf(
                 EasterEgg.MESSAGE_BOTTLE,
                 EasterEgg.TURTLE_SIGN,
-                EasterEgg.PENGUIN_SURF
+                EasterEgg.PENGUIN_SURF,
+                EasterEgg.BOAT_LANTERN,
+                EasterEgg.SUN_PATH
             ),
             BeachActivity.LOG to listOf(
                 EasterEgg.MESSAGE_BOTTLE,
-                EasterEgg.TURTLE_SIGN
+                EasterEgg.TURTLE_SIGN,
+                EasterEgg.SUN_PATH,
+                EasterEgg.GREEN_FLASH
             ),
             BeachActivity.SUNRISE to listOf(
                 EasterEgg.TURTLE_SIGN,

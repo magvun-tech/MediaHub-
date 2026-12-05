@@ -31,6 +31,9 @@ class TorrentWebServer(
             return "http://$current:$listeningPort"
         }
 
+    val localUrl: String
+        get() = "http://127.0.0.1:$listeningPort"
+
     override fun serve(session: IHTTPSession): Response {
         val path = session.uri
         val authorized = session.parameters["pin"]?.firstOrNull() == pin ||
@@ -44,6 +47,13 @@ class TorrentWebServer(
             return json(Response.Status.UNAUTHORIZED, JSONObject().put("error", "Неверный PIN").toString())
         }
 
+        if (TorrentStreamExperiment.ENABLED &&
+            path == TorrentStreamExperiment.PATH &&
+            (session.method == Method.GET || session.method == Method.HEAD)
+        ) {
+            return TorrentStreamExperiment.serve(engine, session)
+        }
+
         return try {
             val form = if (session.method == Method.POST) {
                 formParameters(session)
@@ -54,6 +64,8 @@ class TorrentWebServer(
                 path == "/api/status" && session.method == Method.GET -> {
                     val data = JSONObject(engine.statusJson(includeFiles = true))
                     data.put("webUrl", lanUrl)
+                    data.put("localUrl", localUrl)
+                    data.put("stream", TorrentStreamExperiment.ENABLED)
                     data.put("pin", pin)
                     json(Response.Status.OK, data.toString())
                 }
@@ -316,6 +328,7 @@ const fileInput = document.getElementById("file");
 
 const cards = new Map();
 const expanded = new Set();
+const autoExpanded = new Set();
 const drafts = new Map();
 const itemsByHash = new Map();
 
@@ -682,7 +695,12 @@ function updateCard(card, item) {
     return;
   }
 
-  if (item.awaitingSelection) expanded.add(item.hash);
+  if (item.awaitingSelection && !autoExpanded.has(item.hash)) {
+    autoExpanded.add(item.hash);
+    expanded.add(item.hash);
+  } else if (!item.awaitingSelection) {
+    autoExpanded.delete(item.hash);
+  }
   card.files.style.display = "";
   card.files.textContent = item.awaitingSelection ? "Выбрать файлы" : "Файлы: " + item.files.length;
   const open = expanded.has(item.hash);
@@ -753,6 +771,7 @@ function render(data) {
     cards.delete(hash);
     drafts.delete(hash);
     expanded.delete(hash);
+    autoExpanded.delete(hash);
   });
 
   let reorder = list.children.length !== items.length;

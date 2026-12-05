@@ -41,7 +41,15 @@ internal class EasterEggRenderer {
         isDither = false
     }
 
-    fun draw(canvas: Canvas, frame: EasterEggFrame?, layer: EggLayer, colors: SceneColors) {
+    private val evening = EveningEventRenderer()
+
+    fun draw(
+        canvas: Canvas,
+        frame: EasterEggFrame?,
+        layer: EggLayer,
+        colors: SceneColors,
+        sprites: SceneSprites
+    ) {
         if (frame == null || frame.egg.layer != layer) return
         val t = frame.seconds
         when (frame.egg) {
@@ -65,6 +73,16 @@ internal class EasterEggRenderer {
             EasterEgg.STARFISH_TAN -> starfishTan(canvas, t)
             EasterEgg.PINEAPPLE_DROP -> pineappleDrop(canvas, t)
             EasterEgg.CRAB_CASTLE -> crabCastle(canvas, t)
+            EasterEgg.GUST,
+            EasterEgg.LEAF_FALL,
+            EasterEgg.BIRDS_ROOST,
+            EasterEgg.GREEN_FLASH,
+            EasterEgg.CLOUD_RAYS,
+            EasterEgg.SUN_GLINT,
+            EasterEgg.SUN_PATH,
+            EasterEgg.BOAT_LANTERN,
+            EasterEgg.POLLEN,
+            EasterEgg.LIGHTHOUSE -> evening.drawDay(canvas, frame.egg, t, colors, sprites)
         }
     }
 

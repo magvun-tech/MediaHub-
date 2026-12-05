@@ -12,6 +12,7 @@ import android.widget.ImageButton
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -64,6 +65,15 @@ class PlayerActivity : AppCompatActivity() {
     private var reachedReady = false
     private var deadMarked = false
 
+    private lateinit var dataSourceFactory: DefaultDataSource.Factory
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var retryAttempt = 0
+    private var retryRunnable: Runnable? = null
+    private var retryLive = false
+    private var retryPositionMs = 0L
+    private var playbackFailed = false
+    private var lastError: PlaybackException? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         val appearance = Prefs(this)
         setTheme(R.style.Theme_MediaHub_Player)
@@ -96,21 +106,18 @@ class PlayerActivity : AppCompatActivity() {
         titleView.text = title
         loading.visibility = View.VISIBLE
 
-        val httpFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent("MediaHub/0.1")
-            .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(20_000)
-            .setReadTimeoutMs(40_000)
+        val isStream = url.contains("/api/stream")
+        dataSourceFactory = DefaultDataSource.Factory(
+            this,
+            DefaultHttpDataSource.Factory()
+                .setUserAgent("MediaHub/0.1")
+                .setAllowCrossProtocolRedirects(true)
+                .setConnectTimeoutMs(20_000)
+                .setReadTimeoutMs(if (isStream) 45_000 else 40_000)
+        )
 
-        val dataSourceFactory = DefaultDataSource.Factory(this, httpFactory)
-        val exoPlayer = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
-            .build()
-
-        player = exoPlayer
-        playerView.player = exoPlayer
         playerView.controllerShowTimeoutMs = 3_500
-        playerView.setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS)
+        playerView.setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
         playerView.setControllerVisibilityListener(
             object : PlayerView.ControllerVisibilityListener {
                 override fun onVisibilityChanged(visibility: Int) {
@@ -126,40 +133,7 @@ class PlayerActivity : AppCompatActivity() {
             focusTimeBar()
         }
 
-        exoPlayer.addListener(object : Player.Listener {
-            override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_READY) {
-                    loading.visibility = View.GONE
-                    if (channelStatus && !reachedReady) {
-                        reachedReady = true
-                        prefs.markChannelAlive(url)
-                    }
-                    applyResume(exoPlayer)
-                }
-            }
-
-            override fun onPlayerError(error: PlaybackException) {
-                loading.visibility = View.GONE
-                errorView.visibility = View.VISIBLE
-                errorView.text = getString(R.string.player_error, error.message.orEmpty())
-                if (channelStatus && !reachedReady && !deadMarked) {
-                    deadMarked = true
-                    prefs.markChannelDead(url)
-                }
-            }
-
-            override fun onTracksChanged(tracks: Tracks) {
-                applyFolderTracks(exoPlayer)
-            }
-
-            override fun onTrackSelectionParametersChanged(parameters: TrackSelectionParameters) {
-                scheduleSaveTracks(exoPlayer)
-            }
-        })
-
-        exoPlayer.setMediaItem(MediaItem.fromUri(url))
-        exoPlayer.prepare()
-        exoPlayer.playWhenReady = true
+        startPlayback()
 
         Handler(Looper.getMainLooper()).postDelayed({
             titleView.animate()
@@ -178,6 +152,11 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
+        val pendingRetry = retryRunnable != null
+        cancelReconnect()
+        if (pendingRetry) {
+            lastError?.let { showPlaybackError(it) }
+        }
         savePosition()
         player?.let { saveTracks(it) }
         tracksDialog?.dismiss()
@@ -186,6 +165,7 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        cancelReconnect()
         tracksDialog?.dismiss()
         tracksDialog = null
         playerView.player = null
@@ -216,6 +196,12 @@ class PlayerActivity : AppCompatActivity() {
                 return true
             }
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                if (playbackFailed) {
+                    if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                        retryPlayback()
+                    }
+                    return true
+                }
                 val focused = currentFocus
                 if (focused !is Button && focused !is ImageButton) {
                     if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
@@ -228,7 +214,149 @@ class PlayerActivity : AppCompatActivity() {
         return super.dispatchKeyEvent(event)
     }
 
+    private fun startPlayback(startPositionMs: Long = C.TIME_UNSET) {
+        val exoPlayer = ExoPlayer.Builder(this)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+            .build()
+        exoPlayer.addListener(playerListener(exoPlayer))
+        player = exoPlayer
+        playerView.player = exoPlayer
+        loading.visibility = View.VISIBLE
+
+        val item = MediaItem.fromUri(url)
+        if (startPositionMs != C.TIME_UNSET) {
+            exoPlayer.setMediaItem(item, startPositionMs)
+        } else {
+            exoPlayer.setMediaItem(item)
+        }
+        exoPlayer.prepare()
+        exoPlayer.playWhenReady = true
+    }
+
+    private fun playerListener(exoPlayer: ExoPlayer) = object : Player.Listener {
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            when (playbackState) {
+                Player.STATE_BUFFERING -> {
+                    if (!playbackFailed) loading.visibility = View.VISIBLE
+                }
+                Player.STATE_READY -> {
+                    retryAttempt = 0
+                    playbackFailed = false
+                    loading.visibility = View.GONE
+                    errorView.visibility = View.GONE
+                    if (channelStatus && !reachedReady) {
+                        reachedReady = true
+                        prefs.markChannelAlive(url)
+                    }
+                    applyResume(exoPlayer)
+                }
+            }
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            if (player !== exoPlayer) return
+            handlePlaybackError(exoPlayer, error)
+        }
+
+        override fun onTracksChanged(tracks: Tracks) {
+            applyFolderTracks(exoPlayer)
+        }
+
+        override fun onTrackSelectionParametersChanged(parameters: TrackSelectionParameters) {
+            scheduleSaveTracks(exoPlayer)
+        }
+    }
+
+    private fun handlePlaybackError(exoPlayer: ExoPlayer, error: PlaybackException) {
+        lastError = error
+        loading.visibility = View.GONE
+        if (shouldReconnect(error) && retryAttempt < reconnectDelays.size) {
+            scheduleReconnect(exoPlayer)
+        } else {
+            showPlaybackError(error)
+        }
+    }
+
+    private fun shouldReconnect(error: PlaybackException): Boolean {
+        if (!url.startsWith("http://", true) && !url.startsWith("https://", true)) return false
+        return when (error.errorCode) {
+            PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW,
+            PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
+            PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> true
+            else -> false
+        }
+    }
+
+    private fun scheduleReconnect(exoPlayer: ExoPlayer) {
+        retryLive = exoPlayer.isCurrentMediaItemLive
+        retryPositionMs = exoPlayer.currentPosition
+        savePosition()
+
+        val delayMs = reconnectDelays[retryAttempt]
+        retryAttempt++
+        errorView.setTextColor(ContextCompat.getColor(this, R.color.text_primary))
+        errorView.text = getString(
+            R.string.player_reconnecting,
+            retryAttempt,
+            reconnectDelays.size
+        )
+        errorView.visibility = View.VISIBLE
+
+        val runnable = Runnable { reconnect() }
+        retryRunnable = runnable
+        mainHandler.postDelayed(runnable, delayMs)
+    }
+
+    private fun reconnect() {
+        retryRunnable = null
+        if (isFinishing || isDestroyed) return
+        tracksDialog?.dismiss()
+        playerView.player = null
+        player?.release()
+        player = null
+        errorView.visibility = View.GONE
+        startPlayback(if (retryLive) C.TIME_UNSET else retryPositionMs)
+    }
+
+    private fun retryPlayback() {
+        retryAttempt = 0
+        playbackFailed = false
+        retryLive = player?.isCurrentMediaItemLive ?: false
+        retryPositionMs = player?.currentPosition ?: 0L
+        reconnect()
+    }
+
+    private fun showPlaybackError(error: PlaybackException) {
+        cancelReconnect()
+        playbackFailed = true
+        errorView.setTextColor(ContextCompat.getColor(this, R.color.danger))
+        errorView.text = getString(R.string.player_error, describeError(error)) +
+            "\n" + getString(R.string.player_retry_hint)
+        errorView.visibility = View.VISIBLE
+        if (channelStatus && !reachedReady && !deadMarked) {
+            deadMarked = true
+            prefs.markChannelDead(url)
+        }
+    }
+
+    private fun describeError(error: PlaybackException): String = when (error.errorCode) {
+        PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW ->
+            getString(R.string.player_error_live_window)
+        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ->
+            getString(R.string.player_error_network)
+        else -> error.message.orEmpty()
+    }
+
+    private fun cancelReconnect() {
+        retryRunnable?.let { mainHandler.removeCallbacks(it) }
+        retryRunnable = null
+    }
+
     private fun openTracksDialog() {
+        if (playbackFailed) return
         val exoPlayer = player ?: return
         if (tracksDialog?.isShowing == true) return
 
@@ -440,5 +568,6 @@ class PlayerActivity : AppCompatActivity() {
         private const val SEEK_STEP_MS = 10_000L
         private const val MAX_SEEK_STEP_MS = 120_000L
         private const val SEEK_ACCELERATION_REPEATS = 10
+        private val reconnectDelays = longArrayOf(1_000, 2_000, 4_000, 8_000, 15_000, 30_000)
     }
 }

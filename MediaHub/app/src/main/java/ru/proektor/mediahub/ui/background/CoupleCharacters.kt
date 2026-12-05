@@ -86,15 +86,19 @@ internal class CoupleCharacters {
     ) {
         when (pose) {
             ActorPose.LIE, ActorPose.LIE_POINT -> {
-                val top = groundY - 7
-                rect(canvas, x, top + 1, 4, 4, color)
-                rect(canvas, x + 4, top + 1, 7, 3, color)
-                rect(canvas, x + 11, top + 2, 5, 2, color)
-                rect(canvas, x + 15, top + 1, 1, 1, color)
+                val top = groundY - 8
+                rect(canvas, x - 2, top + 3, 2, 2, color)
+                rect(canvas, x, top, 4, 4, color)
+                rect(canvas, x + 4, top + 2, 2, 2, color)
+                rect(canvas, x + 6, top + 2, 6, 3, color)
+                rect(canvas, x + 12, top + 3, 2, 2, color)
+                rect(canvas, x + 13, top - 1, 3, 3, color)
+                rect(canvas, x + 16, top + 2, 2, 4, color)
+                rect(canvas, x + 18, top + 6, 1, 1, color)
                 if (pose == ActorPose.LIE_POINT) {
-                    pixelLine(canvas, x + 7, top + 1, x + 7, top - 5, color)
+                    pixelLine(canvas, x + 7, top + 2, x + 7, top - 4, color)
                 } else {
-                    rect(canvas, x + 7, top + 4, 3, 1, color)
+                    rect(canvas, x + 8, top + 5, 3, 1, color)
                 }
             }
             ActorPose.RECLINE -> {
@@ -224,18 +228,21 @@ internal class CoupleCharacters {
     ) {
         when (pose) {
             ActorPose.LIE, ActorPose.LIE_POINT -> {
-                val top = groundY - 7
-                rect(canvas, x + 2, top + 1, 4, 4, color)
-                rect(canvas, x - 1, top + 2, 3, 3, color)
-                rect(canvas, x + 6, top + 1, 7, 3, color)
-                rect(canvas, x + 13, top + 2, 4, 2, color)
-                rect(canvas, x + 16, top + 1, 1, 1, color)
+                val top = groundY - 8
+                rect(canvas, x - 2, top + 2, 2, 3, color)
+                rect(canvas, x + 1, top, 4, 4, color)
+                rect(canvas, x + 5, top + 2, 2, 2, color)
+                rect(canvas, x + 7, top + 2, 5, 3, color)
+                rect(canvas, x + 12, top + 3, 2, 2, color)
+                rect(canvas, x + 13, top - 1, 3, 3, color)
+                rect(canvas, x + 16, top + 2, 2, 4, color)
+                rect(canvas, x + 18, top + 6, 1, 1, color)
                 if (pose == ActorPose.LIE_POINT) {
-                    pixelLine(canvas, x + 9, top + 1, x + 9, top - 5, color)
+                    pixelLine(canvas, x + 8, top + 2, x + 8, top - 4, color)
                 } else {
-                    rect(canvas, x + 9, top + 4, 3, 1, color)
+                    rect(canvas, x + 9, top + 5, 3, 1, color)
                 }
-                if (details) rect(canvas, x - 1, top + 4, 2, 1, RIBBON)
+                if (details) rect(canvas, x + 3, top, 2, 1, RIBBON)
             }
             ActorPose.RECLINE -> {
                 val top = groundY - 10

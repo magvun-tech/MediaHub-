@@ -9,8 +9,10 @@ import android.graphics.Shader
 import android.util.AttributeSet
 import android.view.Choreographer
 import android.view.View
+import ru.proektor.mediahub.data.BackgroundStyle
 import ru.proektor.mediahub.data.BackgroundTheme
 import ru.proektor.mediahub.data.BeachActivity
+import ru.proektor.mediahub.ui.background.quidditch.QuidditchRenderer
 import kotlin.math.max
 
 class PixelBackgroundView @JvmOverloads constructor(
@@ -27,6 +29,7 @@ class PixelBackgroundView @JvmOverloads constructor(
 
     private val backdrop = SceneBackdrop()
     private val renderer = SceneRenderer(backdrop)
+    private val quidditch = QuidditchRenderer()
     private val frameBitmap = Bitmap.createBitmap(SCENE_W, SCENE_H, Bitmap.Config.ARGB_8888)
     private val frameCanvas = Canvas(frameBitmap)
     private val scenePaint = Paint().apply {
@@ -41,7 +44,13 @@ class PixelBackgroundView @JvmOverloads constructor(
     private val choreographer = Choreographer.getInstance()
 
     private var scene = BackgroundTheme.DARK
+    private var style = BackgroundStyle.BEACH
     private var activity = BeachActivity.KITE
+    private var light = SceneLight(
+        BackgroundTheme.DARK,
+        BackgroundTheme.DARK,
+        0f
+    )
     private var running = false
     private var paused = false
     private var lastFrameMs = 0L
@@ -49,7 +58,9 @@ class PixelBackgroundView @JvmOverloads constructor(
     private var dimShader: LinearGradient? = null
     private var shaderHeight = 0
     private var shaderScene = BackgroundTheme.DARK
+    private var shaderStyle = BackgroundStyle.BEACH
     private var shaderDim = -1
+    private var shaderLight: SceneLight? = null
 
     var dimLevel: Int = 1
         set(value) {
@@ -85,6 +96,14 @@ class PixelBackgroundView @JvmOverloads constructor(
     fun setScene(theme: BackgroundTheme) {
         if (scene == theme) return
         scene = theme
+        if (style == BackgroundStyle.QUIDDITCH) {
+            updateDimShader()
+            return
+        }
+        if (light.from == BackgroundTheme.DARK) {
+            light = SceneLight(theme, theme, 0f)
+            renderer.setLight(light)
+        }
         timeBaseMs = -1L
         renderer.prepare(theme)
         if (theme == BackgroundTheme.DARK) {
@@ -94,6 +113,32 @@ class PixelBackgroundView @JvmOverloads constructor(
             updateLoop()
         }
         updateDimShader()
+        invalidate()
+    }
+
+    fun setStyle(next: BackgroundStyle) {
+        if (style == next) return
+        style = next
+        timeBaseMs = -1L
+        if (next == BackgroundStyle.QUIDDITCH) {
+            quidditch.prepare()
+            renderStatic(if (animated) 0L else STATIC_TIME_MS)
+        } else if (scene != BackgroundTheme.DARK) {
+            renderStatic(if (animated) 0L else STATIC_TIME_MS)
+        }
+        updateDimShader()
+        updateLoop()
+        invalidate()
+    }
+
+    fun setLight(next: SceneLight) {
+        if (light == next) return
+        light = next
+        renderer.setLight(next)
+        updateDimShader()
+        if (scene != BackgroundTheme.DARK && !animated) {
+            renderStatic()
+        }
         invalidate()
     }
 
@@ -118,7 +163,7 @@ class PixelBackgroundView @JvmOverloads constructor(
     }
 
     override fun onDraw(canvas: Canvas) {
-        if (scene == BackgroundTheme.DARK) return
+        if (style == BackgroundStyle.BEACH && scene == BackgroundTheme.DARK) return
         val viewWidth = width
         val viewHeight = height
         if (viewWidth <= 0 || viewHeight <= 0) return
@@ -182,7 +227,11 @@ class PixelBackgroundView @JvmOverloads constructor(
             }
             if (now - lastFrameMs >= FRAME_MS) {
                 lastFrameMs = now
-                renderer.render(frameCanvas, scene, activity, now - timeBaseMs, now)
+                if (style == BackgroundStyle.QUIDDITCH) {
+                    quidditch.render(frameCanvas, System.currentTimeMillis(), now - timeBaseMs)
+                } else {
+                    renderer.render(frameCanvas, scene, activity, now - timeBaseMs, now)
+                }
                 invalidate()
             }
             choreographer.postFrameCallback(this)
@@ -190,12 +239,17 @@ class PixelBackgroundView @JvmOverloads constructor(
     }
 
     private fun renderStatic(timeMs: Long = STATIC_TIME_MS) {
+        if (style == BackgroundStyle.QUIDDITCH) {
+            quidditch.render(frameCanvas, System.currentTimeMillis(), timeMs)
+            return
+        }
         if (scene == BackgroundTheme.DARK) return
         renderer.render(frameCanvas, scene, activity, timeMs, 0L, false)
     }
 
     private fun updateLoop() {
-        val shouldRun = animated && !paused && scene != BackgroundTheme.DARK && isShown
+        val activeScene = style == BackgroundStyle.QUIDDITCH || scene != BackgroundTheme.DARK
+        val shouldRun = animated && !paused && activeScene && isShown
         if (shouldRun && !running) {
             running = true
             lastFrameMs = 0L
@@ -213,25 +267,34 @@ class PixelBackgroundView @JvmOverloads constructor(
     }
 
     private fun updateDimShader() {
-        if (screensaver || scene == BackgroundTheme.DARK || height <= 0) {
+        val beachHidden = style == BackgroundStyle.BEACH && scene == BackgroundTheme.DARK
+        if (screensaver || beachHidden || height <= 0) {
             dimShader = null
             dimPaint.shader = null
             shaderHeight = -1
             return
         }
-        if (height == shaderHeight && scene == shaderScene && dimLevel == shaderDim) return
+        if (height == shaderHeight && scene == shaderScene && dimLevel == shaderDim &&
+            light == shaderLight && style == shaderStyle
+        ) {
+            return
+        }
 
         shaderHeight = height
         shaderScene = scene
         shaderDim = dimLevel
+        shaderLight = light
+        shaderStyle = style
 
-        val base = when (scene) {
-            BackgroundTheme.DANDY_DAWN -> 0.60f
-            BackgroundTheme.DANDY_DAY -> 0.72f
-            BackgroundTheme.DANDY_SUNSET -> 0.58f
-            BackgroundTheme.DANDY_NIGHT -> 0.42f
-            else -> 0f
-        } + (dimLevel - 1) * 0.15f
+        val base = if (style == BackgroundStyle.QUIDDITCH) {
+            0.52f + (dimLevel - 1) * 0.15f
+        } else {
+            val from = if (light.from == BackgroundTheme.DARK) scene else light.from
+            val to = if (light.to == BackgroundTheme.DARK) scene else light.to
+            val fromBase = sceneDim(from)
+            val toBase = sceneDim(to)
+            fromBase + (toBase - fromBase) * light.amount + (dimLevel - 1) * 0.15f
+        }
         val middle = base.coerceIn(0.15f, 0.85f)
         val top = (middle + 0.12f).coerceAtMost(0.90f)
         val bottom = (middle - 0.25f).coerceAtLeast(0.12f)
@@ -247,6 +310,14 @@ class PixelBackgroundView @JvmOverloads constructor(
         )
         dimShader = gradient
         dimPaint.shader = gradient
+    }
+
+    private fun sceneDim(scene: BackgroundTheme): Float = when (scene) {
+        BackgroundTheme.DANDY_DAWN -> 0.60f
+        BackgroundTheme.DANDY_DAY -> 0.72f
+        BackgroundTheme.DANDY_SUNSET -> 0.58f
+        BackgroundTheme.DANDY_NIGHT -> 0.42f
+        else -> 0f
     }
 
     private fun scrim(alpha: Float): Int {

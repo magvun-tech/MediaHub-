@@ -169,6 +169,28 @@
 
                 <TextView
                     style="@style/GroupLabel"
+                    android:text="@string/settings_style" />
+
+                <TextView
+                    android:id="@+id/styleBeach"
+                    style="@style/Chip"
+                    android:text="@string/settings_style_beach" />
+
+                <TextView
+                    android:id="@+id/styleQuidditch"
+                    style="@style/Chip"
+                    android:text="@string/settings_style_quidditch" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="40dp"
+                android:layout_marginTop="6dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    style="@style/GroupLabel"
                     android:text="@string/settings_animation" />
 
                 <Button

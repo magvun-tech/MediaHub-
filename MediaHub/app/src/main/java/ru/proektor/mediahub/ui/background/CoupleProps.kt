@@ -16,6 +16,7 @@ internal class CoupleProps {
     val kite = PixelSprite.build(KITE, baseColors)
     val basket = PixelSprite.build(BASKET, baseColors)
     val blanket = PixelSprite.build(BLANKET, baseColors)
+    val blanketLong = PixelSprite.build(longBlanket(), baseColors)
     val log = PixelSprite.build(LOG, baseColors)
     val flower = PixelSprite.build(FLOWER, baseColors)
     val heart = PixelSprite.build(HEART, baseColors)
@@ -36,6 +37,21 @@ internal class CoupleProps {
     val fish = PixelSprite.build(FISH, baseColors)
     val paperBoat = PixelSprite.build(PAPER_BOAT, baseColors)
     val ring = PixelSprite.build(RING, baseColors)
+
+    private fun longBlanket(): List<String> {
+        val width = 52
+        return List(11) { row ->
+            when (row) {
+                0 -> "#".repeat(width)
+                10 -> "." + "-".repeat(width - 2) + "."
+                else -> buildString {
+                    append('#')
+                    for (x in 1 until width - 1) append(if (x % 8 <= 1) 'c' else '+')
+                    append('#')
+                }
+            }
+        }
+    }
 
     companion object {
         const val DARK = 0xFF140E0C.toInt()

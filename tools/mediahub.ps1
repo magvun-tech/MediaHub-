@@ -5,6 +5,8 @@ param(
     [string]$Command = "deploy",
     [Parameter(Position = 1)]
     [string]$Sequence,
+    [Parameter(Position = 2)]
+    [string]$Value,
     [string]$Device,
     [string]$Apk,
     [Alias("Config")]
@@ -74,6 +76,7 @@ $script:Errors = New-Object System.Collections.Generic.List[string]
 $script:CurrentStep = "init"
 $script:Config = $null
 $script:LogFile = $null
+$script:TorrentPin = $null
 $script:Result = [ordered]@{
     ok = $false
     command = $Command
@@ -271,6 +274,8 @@ MediaHub CLI — сборка, установка и проверка на пр�
   connect      подключиться к устройству из конфига
   status       состояние устройства и приложения
   tab <name>   открыть вкладку: home, tv, files, torrents, apps, settings
+  torrent <op>  плагин торрентов: status, start, stop, add, add-file, pause,
+               resume, retry, delete-files, remove, delete-all, files
   folder <path> открыть папку в разделе Файлы
   play <uri>   открыть плеер; play -Resume — первый элемент «Продолжить»
   activity     текущая Activity; -Expect MainActivity
@@ -305,13 +310,14 @@ MediaHub CLI — сборка, установка и проверка на пр�
   -All                       ui: включить все узлы, а не только текст/ID/фокус
   -Focus                     ui/assert: только/требовать фокус
   -Interactive               ui: только кликабельные/фокусируемые узлы с центром (без текста)
+  -Full                      полный JSON: steps, log, dump-пути, файлы торрента
   -Id <resource-id>          ui/assert/click: элемент по resource-id
   -Text <substring>          ui/assert/click: текст или content-description
   -Selected                  ui/assert: только/требовать selected
   -Absent                    assert: требовать отсутствие элемента
   -Timeout <sec>             assert/click: ждать до появления
   -WaitIdle                  ui: больше попыток дампа
-  -MaxNodes <n>              ui: ограничить число узлов (по умолчанию 50; 0 — без лимита)
+  -MaxNodes <n>              ui/torrent files: ограничить число узлов (по умолчанию 50; 0 — без лимита)
   -Compact                   ui/assert: только text/id/focused/selected
   -Diff                      ui: только изменения с прошлого дампа
   -Name <name>               screenshot/tab: имя файла без пути
@@ -328,7 +334,6 @@ MediaHub CLI — сборка, установка и проверка на пр�
   -ConnectTimeoutSec <n>     сколько секунд ждать adb connect
   -LogPath <path>            путь к логу
   -Json                      вывести только JSON-результат
-  -Full                      полный JSON: steps, log, dump-пути
   -Ascii                     экранировать не-ASCII как \uXXXX
   -Force                     подтвердить uninstall
   -Help                      эта справка
@@ -348,6 +353,11 @@ MediaHub CLI — сборка, установка и проверка на пр�
   .\tools\mediahub.cmd activity -Expect MainActivity -Json
   .\tools\mediahub.cmd crash -Json
   .\tools\mediahub.cmd keys "DOWN OK RIGHT RIGHT BACK"
+  .\tools\mediahub.cmd torrent status -Json
+  .\tools\mediahub.cmd torrent add "magnet:?xt=urn:btih:..." -Json
+  .\tools\mediahub.cmd torrent pause Verity -Json
+  .\tools\mediahub.cmd torrent add-file D:\movie.torrent -Json
+  .\tools\mediahub.cmd torrent files Verity -Json
   .\tools\mediahub.cmd ui -Interactive -Json
   .\tools\mediahub.cmd ui -Focus -Json
   .\tools\mediahub.cmd ui -Id ru.proektor.mediahub:id/exo_progress -Compact -Json
@@ -821,11 +831,21 @@ function Invoke-InstallApk {
         $installArgs += "-g"
     }
     $installArgs += $ApkPath
-    $result = Invoke-Native -FilePath $Tools.Adb -Arguments $installArgs -Name "adb install"
-
-    if ($result.Text -match "INSTALL_FAILED_UPDATE_INCOMPATIBLE|signatures do not match") {
-        throw "APK подписан другим ключом. Удалите приложение: mediahub.cmd uninstall -Force"
+    $result = $null
+    for ($attempt = 1; $attempt -le 2; $attempt++) {
+        $result = Invoke-Native -FilePath $Tools.Adb -Arguments $installArgs -Name "adb install" -AllowFailure
+        if ($result.Text -match "Success") {
+            break
+        }
+        if ($result.Text -match "INSTALL_FAILED_UPDATE_INCOMPATIBLE|signatures do not match") {
+            throw "APK подписан другим ключом. Удалите приложение: mediahub.cmd uninstall -Force"
+        }
+        if ($attempt -lt 2) {
+            Add-Warning ("adb install не удался, повтор через 1 с: " + $result.Text)
+            Start-Sleep -Seconds 1
+        }
     }
+
     if ($result.Text -notmatch "Success") {
         throw ("adb install не сообщил Success: " + $result.Text)
     }
@@ -1960,6 +1980,349 @@ function Get-PrefsState {
     }
 }
 
+function Set-BackgroundAnimation {
+    param(
+        [object]$Tools,
+        [object]$Config,
+        [object]$DeviceInfo,
+        [bool]$Enabled
+    )
+    $state = Get-PrefsState -Tools $Tools -Config $Config -DeviceInfo $DeviceInfo
+    if (-not $state.Available) {
+        return $false
+    }
+    $current = if ($state.State.Contains("animated")) { [bool]$state.State["animated"] } else { $true }
+    if ($current -eq $Enabled) {
+        return $false
+    }
+    Invoke-OpenTab -Tools $Tools -Config $Config -DeviceInfo $DeviceInfo -Name "settings" -WaitMs 500 | Out-Null
+    Invoke-ClickNode -Tools $Tools -DeviceInfo $DeviceInfo -NodeId "ru.proektor.mediahub:id/catBackground" -WaitSec 5 -StepName "animation-category" | Out-Null
+    Start-Sleep -Milliseconds 300
+    Invoke-ClickNode -Tools $Tools -DeviceInfo $DeviceInfo -NodeId "ru.proektor.mediahub:id/animation" -WaitSec 5 -StepName "animation-toggle" | Out-Null
+    Start-Sleep -Milliseconds 500
+    $after = Get-PrefsState -Tools $Tools -Config $Config -DeviceInfo $DeviceInfo
+    $value = if ($after.State.Contains("animated")) { [bool]$after.State["animated"] } else { $true }
+    if ($value -ne $Enabled) {
+        Add-Warning ("Не удалось изменить анимацию фона на " + $(if ($Enabled) { "включённую" } else { "выключенную" }) + ".")
+        return $false
+    }
+    return $true
+}
+
+function Get-FreeTcpPort {
+    $listener = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, 0)
+    $listener.Start()
+    try {
+        return [int]$listener.LocalEndpoint.Port
+    } finally {
+        $listener.Stop()
+    }
+}
+
+function Get-PluginPin {
+    param(
+        [object]$Tools,
+        [object]$Config,
+        [object]$DeviceInfo
+    )
+    if ($script:TorrentPin) {
+        return $script:TorrentPin
+    }
+    if (-not $Config.pluginPackage) {
+        throw "В конфиге не задан pluginPackage."
+    }
+    $result = Invoke-Native -FilePath $Tools.Adb -Arguments @(
+        "-s", $DeviceInfo.serial, "shell", "run-as", $Config.pluginPackage,
+        "grep", "web_pin", "shared_prefs/torrent_plugin.xml"
+    ) -Name "read plugin pin" -AllowFailure -Quiet
+    $match = [regex]::Match($result.Text, '<string name="web_pin">(\d{6})</string>')
+    if (-not $match.Success) {
+        throw "Не удалось прочитать PIN торрент-плагина через run-as. Плагин должен быть debug-сборкой."
+    }
+    $script:TorrentPin = $match.Groups[1].Value
+    return $script:TorrentPin
+}
+
+function Test-PluginInstalled {
+    param(
+        [object]$Tools,
+        [object]$Config,
+        [object]$DeviceInfo
+    )
+    if (-not $Config.pluginPackage) {
+        return $false
+    }
+    $result = Invoke-Native -FilePath $Tools.Adb -Arguments @(
+        "-s", $DeviceInfo.serial, "shell", "pm", "path", $Config.pluginPackage
+    ) -Name "plugin installed" -AllowFailure -Quiet
+    return ($result.Text -match "package:")
+}
+
+function Get-PluginHttpPorts {
+    param(
+        [object]$Tools,
+        [object]$DeviceInfo
+    )
+    $ports = New-Object System.Collections.Generic.List[int]
+    foreach ($file in @("/proc/net/tcp", "/proc/net/tcp6")) {
+        $result = Invoke-Native -FilePath $Tools.Adb -Arguments @(
+            "-s", $DeviceInfo.serial, "shell", "cat", $file
+        ) -Name "plugin ports" -AllowFailure -Quiet
+        foreach ($line in ($result.Text -split "`r?`n")) {
+            if ($line -notmatch '^\s*\d+:\s+\S+:([0-9A-Fa-f]{4})\s+\S+\s+0A\s') {
+                continue
+            }
+            $port = [Convert]::ToInt32($Matches[1], 16)
+            if ($port -ge 8080 -and $port -le 8090 -and -not $ports.Contains($port)) {
+                $ports.Add($port)
+            }
+        }
+    }
+    return @($ports)
+}
+
+function Open-PluginSession {
+    param(
+        [object]$Tools,
+        [object]$Config,
+        [object]$DeviceInfo,
+        [int]$ProbeTimeoutSec = 2
+    )
+    if (-not (Test-PluginInstalled -Tools $Tools -Config $Config -DeviceInfo $DeviceInfo)) {
+        return $null
+    }
+    $pin = Get-PluginPin -Tools $Tools -Config $Config -DeviceInfo $DeviceInfo
+    $ports = @(Get-PluginHttpPorts -Tools $Tools -DeviceInfo $DeviceInfo)
+    if ($ports.Count -eq 0) {
+        $ports = @(8080)
+    }
+    $localPort = Get-FreeTcpPort
+    foreach ($remotePort in $ports) {
+        $forward = Invoke-Native -FilePath $Tools.Adb -Arguments @(
+            "-s", $DeviceInfo.serial, "forward", ("tcp:" + $localPort), ("tcp:" + $remotePort)
+        ) -Name "adb forward" -AllowFailure -Quiet
+        if ($forward.Code -ne 0) {
+            continue
+        }
+        try {
+            $url = "http://127.0.0.1:$localPort/api/status?pin=$pin"
+            $response = Invoke-WebRequest -UseBasicParsing -Uri $url -TimeoutSec ([Math]::Max(1, $ProbeTimeoutSec))
+            $status = $response.Content | ConvertFrom-Json
+            return [pscustomobject]@{
+                Port = $localPort
+                RemotePort = $remotePort
+                Pin = $pin
+                Status = $status
+                Tools = $Tools
+                Serial = $DeviceInfo.serial
+            }
+        } catch {
+            Add-Log ("plugin probe " + $remotePort + " failed: " + $_.Exception.Message)
+            Invoke-Native -FilePath $Tools.Adb -Arguments @(
+                "-s", $DeviceInfo.serial, "forward", "--remove", ("tcp:" + $localPort)
+            ) -Name "adb forward remove" -AllowFailure -Quiet | Out-Null
+        }
+    }
+    return $null
+}
+
+function Close-PluginSession {
+    param([object]$Session)
+    if ($null -eq $Session) {
+        return
+    }
+    Invoke-Native -FilePath $Session.Tools.Adb -Arguments @(
+        "-s", $Session.Serial, "forward", "--remove", ("tcp:" + $Session.Port)
+    ) -Name "adb forward remove" -AllowFailure -Quiet | Out-Null
+}
+
+function Invoke-PluginRequest {
+    param(
+        [object]$Session,
+        [string]$Path,
+        [string]$Method = "GET",
+        [object]$Body = $null,
+        [string]$InFile,
+        [int]$TimeoutSec = 30
+    )
+    $join = if ($Path.Contains("?")) { "&" } else { "?" }
+    $url = "http://127.0.0.1:$($Session.Port)$Path$join" + "pin=" + [System.Uri]::EscapeDataString($Session.Pin)
+    $params = @{
+        Uri = $url
+        UseBasicParsing = $true
+        Method = $Method
+        TimeoutSec = [Math]::Max(1, $TimeoutSec)
+    }
+    if ($InFile) {
+        $params["InFile"] = $InFile
+        $params["ContentType"] = "application/octet-stream"
+    } elseif ($null -ne $Body) {
+        $params["Body"] = $Body
+        $params["ContentType"] = "application/x-www-form-urlencoded"
+    }
+    try {
+        return Invoke-WebRequest @params
+    } catch {
+        $details = $_.ErrorDetails.Message
+        if (-not [string]::IsNullOrWhiteSpace($details)) {
+            throw ("HTTP error: " + $details)
+        }
+        $response = $_.Exception.Response
+        if ($null -ne $response) {
+            if ($response -is [System.Net.Http.HttpResponseMessage]) {
+                throw ("HTTP " + [int]$response.StatusCode + ": " + $response.ReasonPhrase)
+            }
+            $reader = New-Object System.IO.StreamReader($response.GetResponseStream())
+            $text = $reader.ReadToEnd()
+            $reader.Dispose()
+            throw ("HTTP " + [int]$response.StatusCode + ": " + $text)
+        }
+        throw
+    }
+}
+
+function Get-TorrentSummary {
+    param(
+        [object]$Status,
+        [bool]$WithFiles = $false,
+        [int]$MaxFiles = 50
+    )
+    $items = New-Object System.Collections.Generic.List[object]
+    foreach ($t in @($Status.torrents)) {
+        $item = [ordered]@{
+            hash = $t.hash
+            name = $t.name
+            state = $t.state
+            percent = [math]::Round(([double]$t.progress) * 100, 1)
+            peers = [int]$t.peers
+            seeds = [int]$t.seeds
+            rate = [long]$t.downloadRate
+            done = [long]$t.done
+            size = [long]$t.size
+            paused = [bool]$t.paused
+            detached = [bool]$t.detached
+            finished = [bool]$t.finished
+            error = $t.error
+        }
+        if ($t.awaitingSelection) {
+            $item["awaitingSelection"] = $true
+        }
+        if ($WithFiles) {
+            $files = @($t.files)
+            $limited = @($files | Select-Object -First ([Math]::Max(1, $MaxFiles)))
+            $item["files"] = @($limited | ForEach-Object {
+                [ordered]@{
+                    path = $_.path
+                    size = [long]$_.size
+                    done = [long]$_.done
+                    percent = [math]::Round(([double]$_.progress) * 100, 1)
+                    wanted = [bool]$_.wanted
+                }
+            })
+            if ($files.Count -gt $limited.Count) {
+                $item["filesTruncated"] = $true
+            }
+        }
+        $items.Add($item)
+    }
+    return [ordered]@{
+        installed = $true
+        running = [bool]$Status.running
+        webUrl = $Status.webUrl
+        pin = $Status.pin
+        savePath = $Status.savePath
+        freeSpace = [long]$Status.freeSpace
+        totalSpace = [long]$Status.totalSpace
+        dhtRunning = [bool]$Status.dhtRunning
+        dhtNodes = [int]$Status.dhtNodes
+        warning = $Status.warning
+        error = $Status.error
+        torrents = $items.ToArray()
+    }
+}
+
+function Resolve-TorrentEntry {
+    param(
+        [object]$Status,
+        [string]$Target
+    )
+    if ([string]::IsNullOrWhiteSpace($Target)) {
+        throw "Укажите hash или имя торрента."
+    }
+    $items = @($Status.torrents)
+    $exact = @($items | Where-Object { $_.hash -ieq $Target })
+    if ($exact.Count -eq 1) {
+        return $exact[0]
+    }
+    $matches = @($items | Where-Object {
+        ($_.hash -and $_.hash.StartsWith($Target, [System.StringComparison]::OrdinalIgnoreCase)) -or
+        ($_.name -and $_.name.IndexOf($Target, [System.StringComparison]::OrdinalIgnoreCase) -ge 0)
+    })
+    if ($matches.Count -eq 1) {
+        return $matches[0]
+    }
+    if ($matches.Count -eq 0) {
+        throw ("Торрент не найден: " + $Target)
+    }
+    $choices = ($matches | ForEach-Object { $_.hash.Substring(0, 8) + " " + $_.name }) -join "; "
+    throw ("Уточните торрент: " + $choices)
+}
+
+function Start-TorrentMode {
+    param(
+        [object]$Tools,
+        [object]$Config,
+        [object]$DeviceInfo,
+        [int]$WaitSec = 20
+    )
+    $session = Open-PluginSession -Tools $Tools -Config $Config -DeviceInfo $DeviceInfo -ProbeTimeoutSec 1
+    if ($session) {
+        return $session
+    }
+    if (-not (Test-PluginInstalled -Tools $Tools -Config $Config -DeviceInfo $DeviceInfo)) {
+        return $null
+    }
+    Invoke-OpenTab -Tools $Tools -Config $Config -DeviceInfo $DeviceInfo -Name "torrents" -WaitMs 700 | Out-Null
+    Start-Sleep -Milliseconds 700
+    Invoke-ClickNode -Tools $Tools -DeviceInfo $DeviceInfo -NodeId "ru.proektor.mediahub:id/toggleMode" -WaitSec 8 -StepName "torrent-start" | Out-Null
+    $deadline = (Get-Date).AddSeconds([Math]::Max(8, $WaitSec))
+    do {
+        Start-Sleep -Milliseconds 700
+        $session = Open-PluginSession -Tools $Tools -Config $Config -DeviceInfo $DeviceInfo -ProbeTimeoutSec 1
+        if ($session) {
+            return $session
+        }
+    } while ((Get-Date) -lt $deadline)
+    return $null
+}
+
+function Stop-TorrentMode {
+    param(
+        [object]$Tools,
+        [object]$Config,
+        [object]$DeviceInfo,
+        [int]$WaitSec = 15
+    )
+    $session = Open-PluginSession -Tools $Tools -Config $Config -DeviceInfo $DeviceInfo -ProbeTimeoutSec 1
+    if ($null -eq $session) {
+        return $true
+    }
+    Close-PluginSession $session
+    Invoke-OpenTab -Tools $Tools -Config $Config -DeviceInfo $DeviceInfo -Name "torrents" -WaitMs 700 | Out-Null
+    Start-Sleep -Milliseconds 700
+    Invoke-ClickNode -Tools $Tools -DeviceInfo $DeviceInfo -NodeId "ru.proektor.mediahub:id/toggleMode" -WaitSec 8 -StepName "torrent-stop" | Out-Null
+    $deadline = (Get-Date).AddSeconds([Math]::Max(8, $WaitSec))
+    do {
+        Start-Sleep -Milliseconds 700
+        $probe = Open-PluginSession -Tools $Tools -Config $Config -DeviceInfo $DeviceInfo -ProbeTimeoutSec 1
+        if ($null -eq $probe) {
+            return $true
+        }
+        Close-PluginSession $probe
+    } while ((Get-Date) -lt $deadline)
+    return $false
+}
+
 function Get-CrashReport {
     param(
         [object]$Tools,
@@ -2512,6 +2875,35 @@ function Invoke-Smoke {
     }
 }
 
+function Invoke-SmokeStable {
+    param(
+        [object]$Tools,
+        [object]$Config,
+        [object]$DeviceInfo
+    )
+    $animationChanged = $false
+    try {
+        $animationChanged = Set-BackgroundAnimation -Tools $Tools -Config $Config -DeviceInfo $DeviceInfo -Enabled $false
+        if ($animationChanged) {
+            Add-Warning "Анимация фона временно выключена для UI-дампа."
+        }
+        Invoke-Smoke -Tools $Tools -Config $Config -DeviceInfo $DeviceInfo
+    } finally {
+        if ($animationChanged) {
+            try {
+                Set-BackgroundAnimation -Tools $Tools -Config $Config -DeviceInfo $DeviceInfo -Enabled $true | Out-Null
+            } catch {
+                Add-Warning ("Не удалось вернуть анимацию фона: " + $_.Exception.Message)
+            }
+        }
+        try {
+            Invoke-OpenTab -Tools $Tools -Config $Config -DeviceInfo $DeviceInfo -Name "home" -WaitMs 300 | Out-Null
+        } catch {
+            Add-Log ("smoke home restore failed: " + $_.Exception.Message)
+        }
+    }
+}
+
 function Invoke-Autostart {
     param(
         [object]$Tools,
@@ -2986,7 +3378,7 @@ try {
             }
             if ($Smoke) {
                 $deployData = $script:Result["data"]
-                Invoke-Smoke -Tools $tools -Config $script:Config -DeviceInfo $deviceInfo
+                Invoke-SmokeStable -Tools $tools -Config $script:Config -DeviceInfo $deviceInfo
                 $smokeData = $script:Result["data"]
                 if (-not $Full) {
                     $smokeData = Compress-SmokeData $smokeData
@@ -3198,7 +3590,7 @@ try {
                     if ($MaxNodes -gt 0) {
                         $limited = @($filtered | Select-Object -First $MaxNodes)
                     }
-                    $data = [ordered]@{}
+                    $data = [ordered]@{ source = "layout" }
                     $focusedNode = $hierarchy.Nodes | Where-Object { $_.focused } | Select-Object -First 1
                     if ($focusedNode) {
                         $focusedSummary = Get-UiPointSummary $focusedNode
@@ -3227,7 +3619,52 @@ try {
                 }
             }
 
-            $snapshot = Get-UiSnapshot -Tools $tools -DeviceInfo $deviceInfo -AllNodes:([bool]$All) -WaitIdle:([bool]$WaitIdle)
+            try {
+                $snapshot = Get-UiSnapshot -Tools $tools -DeviceInfo $deviceInfo -AllNodes:([bool]$All) -WaitIdle:([bool]$WaitIdle)
+            } catch {
+                $uiDumpError = $_
+                if ($TextMatch -or $Diff) {
+                    throw
+                }
+                $hierarchy = $null
+                try {
+                    $hierarchy = Get-ViewHierarchy -Tools $tools -DeviceInfo $deviceInfo -Config $script:Config
+                } catch {
+                    Add-Log ("view hierarchy fallback failed: " + $_.Exception.Message)
+                }
+                if ($null -eq $hierarchy) {
+                    throw $uiDumpError
+                }
+                Add-Warning "uiautomator не снял дамп (анимация фона): показываю узлы layout без текста."
+                $filtered = @(Select-ViewNodes -Hierarchy $hierarchy -NodeId $NodeId -Focus:$Focus -Selected:$Selected -Interactive)
+                $total = $filtered.Count
+                $limited = $filtered
+                if ($MaxNodes -gt 0) {
+                    $limited = @($filtered | Select-Object -First $MaxNodes)
+                }
+                $data = [ordered]@{
+                    source = "layout"
+                    fallback = $true
+                }
+                $focusedNode = $hierarchy.Nodes | Where-Object { $_.focused } | Select-Object -First 1
+                if ($focusedNode) {
+                    $focusedSummary = Get-UiPointSummary $focusedNode
+                    $focusedSummary["focused"] = $true
+                    $data["focused"] = $focusedSummary
+                }
+                $data["total"] = $total
+                $data["truncated"] = ($total -gt $limited.Count)
+                $data["nodes"] = @($limited | ForEach-Object { Get-UiPointSummary $_ })
+                $script:Result["data"] = $data
+                $script:Result["ok"] = $true
+                Add-Step "ui" $true 0 "layout-fallback"
+                if (-not $script:JsonMode) {
+                    foreach ($node in $limited) {
+                        Write-Human $node.resourceId
+                    }
+                }
+                break
+            }
 
             $baselinePath = Get-UiBaselinePath
             $previousRecords = @(Read-UiBaseline $baselinePath)
@@ -3323,7 +3760,7 @@ try {
             $deviceInfo = Resolve-Device -Adb $tools.Adb -Config $script:Config -Requested $(if ($Device) { $Device } elseif ($env:MEDIAHUB_DEVICE) { $env:MEDIAHUB_DEVICE } else { $script:Config.device }) -TimeoutSec $ConnectTimeoutSec
             $script:Result["device"] = $deviceInfo.serial
             $script:Result["deviceModel"] = $deviceInfo.model
-            Invoke-Smoke -Tools $tools -Config $script:Config -DeviceInfo $deviceInfo
+            Invoke-SmokeStable -Tools $tools -Config $script:Config -DeviceInfo $deviceInfo
             if (-not $Full) {
                 $script:Result["data"] = Compress-SmokeData $script:Result["data"]
             }
@@ -3438,6 +3875,185 @@ try {
             $script:Result["data"] = $data
             $script:Result["ok"] = $true
             Write-Human "WaitGone OK" "Green"
+        }
+        "torrent" {
+            $tools = Get-RequiredAdb
+            $deviceInfo = Resolve-Device -Adb $tools.Adb -Config $script:Config -Requested $(if ($Device) { $Device } elseif ($env:MEDIAHUB_DEVICE) { $env:MEDIAHUB_DEVICE } else { $script:Config.device }) -TimeoutSec $ConnectTimeoutSec
+            $script:Result["device"] = $deviceInfo.serial
+            $action = if ($Sequence) { $Sequence.ToLowerInvariant() } else { "status" }
+            if ($action -eq "list" -or $action -eq "ls" -or $action -eq "info") {
+                $action = "status"
+            } elseif ($action -eq "retry") {
+                $action = "resume"
+            }
+            $script:CurrentStep = "torrent-" + $action
+            $target = $Value
+
+            if ($action -eq "status") {
+                $session = Open-PluginSession -Tools $tools -Config $script:Config -DeviceInfo $deviceInfo
+                if ($null -eq $session) {
+                    $installed = Test-PluginInstalled -Tools $tools -Config $script:Config -DeviceInfo $deviceInfo
+                    $data = [ordered]@{
+                        installed = $installed
+                        running = $false
+                        torrents = @()
+                    }
+                    if ($installed) {
+                        $data["pin"] = Get-PluginPin -Tools $tools -Config $script:Config -DeviceInfo $deviceInfo
+                    }
+                    $script:Result["data"] = $data
+                    $script:Result["ok"] = $true
+                    Write-Human "Торрент-режим выключен." "Yellow"
+                    break
+                }
+                try {
+                    $data = Get-TorrentSummary -Status $session.Status -WithFiles:([bool]$Full) -MaxFiles $MaxNodes
+                } finally {
+                    Close-PluginSession $session
+                }
+                $script:Result["data"] = $data
+                $script:Result["ok"] = $true
+                $checking = @($data.torrents | Where-Object { $_.state -like "checking*" }).Count
+                Write-Human ("Торрент-режим: " + $(if ($data.running) { "включён" } else { "выключен" }) + ", раздач: " + $data.torrents.Count + $(if ($checking -gt 0) { ", проверка: " + $checking } else { "" })) "Green"
+                foreach ($item in $data.torrents) {
+                    Write-Human ($item.hash.Substring(0, 8) + "  " + $item.state + "  " + $item.percent + "%  " + $item.name)
+                }
+                break
+            }
+
+            if ($action -eq "start") {
+                $session = Start-TorrentMode -Tools $tools -Config $script:Config -DeviceInfo $deviceInfo -WaitSec $WaitSec
+                if ($null -eq $session) {
+                    throw "Не удалось включить торрент-режим. Проверьте плагин и вкладку «Торренты»."
+                }
+                try {
+                    $data = Get-TorrentSummary -Status $session.Status -MaxFiles $MaxNodes
+                } finally {
+                    Close-PluginSession $session
+                }
+                $script:Result["data"] = $data
+                $script:Result["ok"] = $true
+                Write-Human "Торрент-режим включён." "Green"
+                break
+            }
+
+            if ($action -eq "stop") {
+                $stopped = Stop-TorrentMode -Tools $tools -Config $script:Config -DeviceInfo $deviceInfo -WaitSec $WaitSec
+                if (-not $stopped) {
+                    throw "Торрент-режим не выключился за отведённое время."
+                }
+                $script:Result["data"] = [ordered]@{ running = $false }
+                $script:Result["ok"] = $true
+                Write-Human "Торрент-режим выключен." "Green"
+                break
+            }
+
+            $session = Open-PluginSession -Tools $tools -Config $script:Config -DeviceInfo $deviceInfo
+            if ($null -eq $session -and ($action -eq "add" -or $action -eq "add-file")) {
+                $session = Start-TorrentMode -Tools $tools -Config $script:Config -DeviceInfo $deviceInfo -WaitSec $WaitSec
+            }
+            if ($null -eq $session) {
+                throw "Торрент-режим выключен или web-интерфейс плагина недоступен."
+            }
+
+            try {
+                if ($action -eq "add") {
+                    if ([string]::IsNullOrWhiteSpace($target)) {
+                        throw "Укажите magnet-ссылку, ссылку на .torrent или info hash."
+                    }
+                    try {
+                        $response = Invoke-PluginRequest -Session $session -Path "/api/add" -Method "POST" -Body @{ text = $target } -TimeoutSec 60
+                    } catch {
+                        $message = $_.Exception.Message
+                        $jsonStart = $message.IndexOf("{")
+                        if ($jsonStart -ge 0) {
+                            $payload = $message.Substring($jsonStart) | ConvertFrom-Json
+                            $reasons = @($payload.errors)
+                            if ($reasons.Count -gt 0) {
+                                throw ("Не удалось добавить торрент: " + ($reasons -join "; "))
+                            }
+                        }
+                        throw
+                    }
+                    $addResult = $response.Content | ConvertFrom-Json
+                    $added = @($addResult.hashes)
+                    $errors = @($addResult.errors)
+                    $data = [ordered]@{
+                        added = $added
+                        errors = $errors
+                    }
+                    if ($added.Count -gt 0) {
+                        $status = (Invoke-PluginRequest -Session $session -Path "/api/status" -TimeoutSec 30).Content | ConvertFrom-Json
+                        $summary = Get-TorrentSummary -Status $status
+                        $data["torrents"] = @($summary.torrents | Where-Object { $added -contains $_.hash })
+                    }
+                    $script:Result["data"] = $data
+                    $script:Result["ok"] = ($added.Count -gt 0)
+                    if ($added.Count -eq 0) {
+                        throw ("Не удалось добавить торрент: " + (($errors -join "; ")))
+                    }
+                    Write-Human ("Добавлено: " + $added.Count) "Green"
+                    break
+                }
+
+                if ($action -eq "add-file") {
+                    if ([string]::IsNullOrWhiteSpace($target)) {
+                        throw "Укажите путь к .torrent-файлу."
+                    }
+                    if (-not (Test-Path $target)) {
+                        throw ("Файл не найден: " + $target)
+                    }
+                    $fullPath = (Resolve-Path $target).Path
+                    $fileName = [System.IO.Path]::GetFileName($fullPath)
+                    $path = "/api/add-file?name=" + [System.Uri]::EscapeDataString($fileName)
+                    $response = Invoke-PluginRequest -Session $session -Path $path -Method "PUT" -InFile $fullPath -TimeoutSec 120
+                    $fileResult = $response.Content | ConvertFrom-Json
+                    $script:Result["data"] = [ordered]@{
+                        added = $fileResult.hash
+                        name = $fileName
+                    }
+                    $script:Result["ok"] = $true
+                    Write-Human ("Добавлено: " + $fileName) "Green"
+                    break
+                }
+
+                $entry = Resolve-TorrentEntry -Status $session.Status -Target $target
+                if ($action -eq "files") {
+                    $summary = Get-TorrentSummary -Status $session.Status -WithFiles $true -MaxFiles $MaxNodes
+                    $torrent = @($summary.torrents | Where-Object { $_.hash -eq $entry.hash })
+                    if ($torrent.Count -eq 0) {
+                        throw "Торрент не найден в статусе."
+                    }
+                    $script:Result["data"] = $torrent[0]
+                    $script:Result["ok"] = $true
+                    Write-Human ("Файлы: " + $torrent[0].files.Count + ", " + $entry.name) "Green"
+                    break
+                }
+
+                $allowed = @("pause", "resume", "remove", "delete-files", "delete-all")
+                if ($allowed -notcontains $action) {
+                    throw ("Неизвестное действие torrent: " + $action)
+                }
+                Add-Log ("torrent action start: " + $action + " " + $entry.hash)
+                $response = Invoke-PluginRequest -Session $session -Path "/api/action" -Method "POST" -Body @{
+                    hash = $entry.hash
+                    action = $action
+                } -TimeoutSec ([Math]::Max(120, $WaitSec))
+                Add-Log ("torrent action response: " + $response.Content)
+                $actionResult = $response.Content | ConvertFrom-Json
+                $data = [ordered]@{
+                    action = $action
+                    hash = $entry.hash
+                    name = $entry.name
+                    resultOk = [bool]$actionResult.ok
+                }
+                $script:Result["data"] = $data
+                $script:Result["ok"] = $true
+                Write-Human ("Торрент " + $action + ": " + $entry.name) "Green"
+            } finally {
+                Close-PluginSession $session
+            }
+            break
         }
         "status" {
             $tools = Get-RequiredAdb

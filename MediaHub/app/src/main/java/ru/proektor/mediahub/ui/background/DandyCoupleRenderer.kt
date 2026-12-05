@@ -9,15 +9,14 @@ import kotlin.math.sqrt
 
 internal class DandyCoupleRenderer {
 
-    private companion object {
-        const val GROUND = 212
-        const val WATER = 164
-        const val PI_F = 3.1415927f
-        const val LOG_TOP = 204
-        const val FIRE_X = 210
-        const val FIRE_Y = 204
-        const val BOY_X = 184
-        const val GIRL_X = 196
+    companion object {
+        const val GROUND = 196
+        private const val WATER = 164
+        private const val PI_F = 3.1415927f
+        private const val FIRE_X = 210
+        private const val FIRE_Y = GROUND - 8
+        private const val BOY_X = 184
+        private const val GIRL_X = 196
         val BAYER = intArrayOf(
             0, 8, 2, 10,
             12, 4, 14, 6,
@@ -116,11 +115,11 @@ internal class DandyCoupleRenderer {
         val boyPose = if (loop in 10f..30f) ActorPose.SIT_ARM else ActorPose.SIT
         val girlPose = if (loop in 10f..30f) ActorPose.SIT_LEAN else ActorPose.SIT
 
-        props.log.draw(canvas, 176, LOG_TOP)
-        props.flower.draw(canvas, girlX + 7, LOG_TOP - 12)
+        props.log.draw(canvas, 176, GROUND)
+        props.flower.draw(canvas, girlX + 7, GROUND - 12)
 
-        characters.draw(canvas, boyX, LOG_TOP, false, boyPose, false)
-        characters.draw(canvas, girlX, LOG_TOP, true, girlPose, false)
+        characters.draw(canvas, boyX, GROUND, false, boyPose, false)
+        characters.draw(canvas, girlX, GROUND, true, girlPose, false)
 
         if (loop in 20f..26f) {
             props.heart.draw(canvas, 190, 148 - ((loop - 20f) * 1.4f).toInt())
@@ -135,7 +134,7 @@ internal class DandyCoupleRenderer {
         drawFireGlow(canvas, colors, 1f)
         drawFireLogs(canvas)
         drawFire(canvas, time, bank)
-        props.blanket.draw(canvas, 174, 206)
+        props.blanket.draw(canvas, 174, GROUND - 6)
         drawLapBlanket(canvas)
 
         val boyPose = if (cuddle) ActorPose.SIT_ARM else ActorPose.SIT_ROAST
@@ -180,13 +179,13 @@ internal class DandyCoupleRenderer {
     private fun drawSunrise(canvas: Canvas, time: Float) {
         val loop = time % 44f
         val lean = loop in 14f..26f
-        props.blanket.draw(canvas, 158, 198)
-        characters.draw(canvas, 166, 206, false, if (lean) ActorPose.SIT_ARM else ActorPose.SIT, false)
-        characters.draw(canvas, 194, 206, true, if (lean) ActorPose.SIT_LEAN else ActorPose.SIT, false)
-        props.cup.draw(canvas, 174, 198)
-        props.cup.draw(canvas, 191, 198)
-        drawSteam(canvas, 175, 195, time, CoupleProps.CREAM)
-        drawSteam(canvas, 192, 195, time * 0.8f, CoupleProps.CREAM)
+        props.blanket.draw(canvas, 158, GROUND - 8)
+        characters.draw(canvas, 166, GROUND, false, if (lean) ActorPose.SIT_ARM else ActorPose.SIT, false)
+        characters.draw(canvas, 194, GROUND, true, if (lean) ActorPose.SIT_LEAN else ActorPose.SIT, false)
+        props.cup.draw(canvas, 174, GROUND - 8)
+        props.cup.draw(canvas, 191, GROUND - 8)
+        drawSteam(canvas, 175, GROUND - 11, time, CoupleProps.CREAM)
+        drawSteam(canvas, 192, GROUND - 11, time * 0.8f, CoupleProps.CREAM)
         if (loop in 30f..36f) {
             props.heart.draw(canvas, 180, 150 - ((loop - 30f) * 1.2f).toInt())
         }
@@ -195,16 +194,16 @@ internal class DandyCoupleRenderer {
     private fun drawSandcastle(canvas: Canvas, time: Float, colors: SceneColors) {
         val loop = time % 52f
         val working = loop < 28f
-        drawCastle(canvas, 196, 208, time, colors)
+        drawCastle(canvas, 196, GROUND, time, colors)
         characters.draw(
-            canvas, 162, 208, false,
-            if (working) ActorPose.CROUCH else ActorPose.STAND, false
+            canvas, 162, GROUND, false,
+            if (working) ActorPose.OFFER else ActorPose.STAND, false
         )
         characters.draw(
-            canvas, 228, 208, true,
-            if (working) ActorPose.CROUCH else ActorPose.LOOK_UP, false
+            canvas, 228, GROUND, true,
+            if (working) ActorPose.OFFER else ActorPose.LOOK_UP, false
         )
-        props.bucket.draw(canvas, 146, 202)
+        props.bucket.draw(canvas, 146, GROUND - 6)
         if (!working && loop in 32f..40f) {
             props.heart.draw(canvas, 190, 166 - ((loop - 32f) * 1.1f).toInt())
         }
@@ -241,9 +240,9 @@ internal class DandyCoupleRenderer {
         px(canvas, cx - 1, baseY - 18, dark, 2, 2)
         px(canvas, cx + 5, baseY - 18, dark, 2, 2)
 
-        rect(canvas, cx, baseY - 34, 1, 12, dark)
+        rect(canvas, cx, baseY - 28, 1, 10, dark)
         val wave = (sin(time * 3f) * 1.2f).toInt()
-        props.flag.draw(canvas, cx + 1 + wave, baseY - 34)
+        props.flag.draw(canvas, cx + 1 + wave, baseY - 28)
 
         for (x in cx - 26..cx + 26 step 3) {
             px(canvas, x, baseY + 1, dark)
@@ -322,15 +321,15 @@ internal class DandyCoupleRenderer {
     private fun drawPicnic(canvas: Canvas, time: Float, bank: SceneSprites) {
         val loop = time % 48f
         val stealing = loop in 20f..30f
-        props.blanket.draw(canvas, 164, 200)
-        props.basket.draw(canvas, 176, 192)
-        characters.draw(canvas, 170, 208, false, ActorPose.SIT, false)
+        props.blanket.draw(canvas, 164, GROUND - 8)
+        props.basket.draw(canvas, 176, GROUND - 16)
+        characters.draw(canvas, 170, GROUND, false, ActorPose.SIT, false)
         characters.draw(
-            canvas, 198, 208, true,
-            if (stealing) ActorPose.LAUGH else ActorPose.SIT, false
+            canvas, 198, GROUND, true,
+            if (stealing) ActorPose.SIT_ARM else ActorPose.SIT, false
         )
-        if (!stealing || loop > 27f) props.sandwich.draw(canvas, 184, 200)
-        props.bottle.draw(canvas, 190, 198)
+        if (!stealing || loop > 27f) props.sandwich.draw(canvas, 184, GROUND - 8)
+        props.bottle.draw(canvas, 190, GROUND - 10)
         if (stealing) {
             val p = (loop - 20f) / 10f
             val x: Int
@@ -374,7 +373,7 @@ internal class DandyCoupleRenderer {
         pixelLine(canvas, girlX + 34, WATER - 12, girlX + 34, WATER - 4 + girlBob, CoupleProps.CREAM)
         px(canvas, boyX + 38, WATER - 5 + boyBob, CoupleProps.CORAL, 2, 2)
         px(canvas, girlX + 34, WATER - 5 + girlBob, CoupleProps.CORAL, 2, 2)
-        props.bucket.draw(canvas, boyX - 12, 204)
+        props.bucket.draw(canvas, boyX - 12, GROUND - 8)
 
         if (boyBite) drawFishJump(canvas, boyX + 40, (loop - 30f) / 8f)
         if (girlBite) drawFishJump(canvas, girlX + 36, (loop - 52f) / 8f)
@@ -397,15 +396,9 @@ internal class DandyCoupleRenderer {
     private fun drawPaperBoat(canvas: Canvas, time: Float, colors: SceneColors) {
         val loop = time % 36f
         val sailing = loop in 12f..30f
-        val crouch = !sailing
-        characters.draw(
-            canvas, 128, 180, false,
-            if (crouch) ActorPose.CROUCH else ActorPose.POINT, false
-        )
-        characters.draw(
-            canvas, 158, 180, true,
-            if (crouch) ActorPose.CROUCH else ActorPose.POINT, false
-        )
+        val pose = if (sailing) ActorPose.POINT else ActorPose.STAND
+        characters.draw(canvas, 128, GROUND, false, pose, false)
+        characters.draw(canvas, 158, GROUND, true, pose, false)
         if (sailing) {
             val p = (loop - 12f) / 18f
             val x = (156f + p * 190f).toInt()
@@ -419,17 +412,18 @@ internal class DandyCoupleRenderer {
 
     private fun drawStargazing(canvas: Canvas, time: Float, colors: SceneColors) {
         val loop = time % 40f
-        props.blanket.draw(canvas, 162, 202)
+        props.blanketLong.draw(canvas, 156, GROUND - 10)
         val point = loop in 12f..22f
+        val breath = if (sin(time * 0.7f) > 0.5f) -1 else 0
         characters.draw(
-            canvas, 165, 210, false,
+            canvas, 162, GROUND + breath, false,
             if (point) ActorPose.LIE_POINT else ActorPose.LIE, true
         )
-        characters.draw(canvas, 193, 210, true, ActorPose.LIE, true)
-        props.lantern.draw(canvas, 146, 200)
-        drawGlow(canvas, 148, 203, colors)
+        characters.draw(canvas, 188, GROUND, true, ActorPose.LIE, true)
+        props.lantern.draw(canvas, 146, GROUND - 10)
+        drawGlow(canvas, 148, GROUND - 7, colors)
         if (loop in 28f..34f) {
-            props.heart.draw(canvas, 184, 188 - ((loop - 28f) * 1.4f).toInt())
+            props.heart.draw(canvas, 184, 174 - ((loop - 28f) * 1.4f).toInt())
         }
         val s = time % 23f
         if (s < 1.4f) {
@@ -443,17 +437,18 @@ internal class DandyCoupleRenderer {
     }
 
     private fun drawSleep(canvas: Canvas, time: Float, colors: SceneColors) {
-        props.blanket.draw(canvas, 156, 202)
-        props.lantern.draw(canvas, 148, 200)
-        drawGlow(canvas, 150, 203, colors)
-        val breath = if (sin(time * 0.8f) > 0.4f) -1 else 0
-        characters.draw(canvas, 162, 210 + breath, false, ActorPose.LIE, true)
-        characters.draw(canvas, 190, 210, true, ActorPose.LIE, true)
+        props.blanketLong.draw(canvas, 152, GROUND - 10)
+        props.lantern.draw(canvas, 147, GROUND - 10)
+        drawGlow(canvas, 149, GROUND - 7, colors)
+        val boyBreath = if (sin(time * 0.8f) > 0.4f) -1 else 0
+        val girlBreath = if (sin(time * 0.8f + 0.9f) > 0.5f) -1 else 0
+        characters.draw(canvas, 158, GROUND + boyBreath, false, ActorPose.LIE, true)
+        characters.draw(canvas, 184, GROUND + girlBreath, true, ActorPose.LIE, true)
         val z = time % 2.4f
         if (z < 1.7f) {
-            drawZ(canvas, 176 + (z * 3f).toInt(), 196 - (z * 8f).toInt(), colors)
+            drawZ(canvas, 176 + (z * 3f).toInt(), 182 - (z * 8f).toInt(), colors)
             if (z > 0.7f) {
-                drawZ(canvas, 184 + (z * 2f).toInt(), 190 - (z * 7f).toInt(), colors)
+                drawZ(canvas, 184 + (z * 2f).toInt(), 176 - (z * 7f).toInt(), colors)
             }
         }
     }
@@ -561,7 +556,7 @@ internal class DandyCoupleRenderer {
     private fun drawLapBlanket(canvas: Canvas) {
         for (i in 0 until 11) {
             val color = if (i % 2 == 0) CoupleProps.CORAL else CoupleProps.CREAM
-            rect(canvas, 181 + i * 2, 203, 2, 3, color)
+            rect(canvas, 181 + i * 2, GROUND - 9, 2, 3, color)
         }
     }
 

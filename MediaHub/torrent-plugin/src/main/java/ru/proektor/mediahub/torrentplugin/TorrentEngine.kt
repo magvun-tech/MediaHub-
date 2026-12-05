@@ -25,22 +25,34 @@ import org.libtorrent4j.alerts.Alert
 import org.libtorrent4j.alerts.AlertType
 import org.libtorrent4j.alerts.TorrentAlert
 import org.libtorrent4j.swig.add_torrent_params
+import org.libtorrent4j.swig.byte_vector
 import org.libtorrent4j.swig.error_code
+import org.libtorrent4j.swig.libtorrent
 import org.libtorrent4j.swig.torrent_flags_t
 import java.io.File
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.TimeUnit
 
 class TorrentEngine(context: Context) {
 
     private val appContext = context.applicationContext
     private val store = TorrentStore(appContext)
+    private val resumeStore = TorrentResumeStore(appContext)
+    private val resumeSaveLock = Any()
+    private var resumeExecutor: ScheduledExecutorService? = null
+    private var stopping = false
     private val torrentFiles = File(appContext.filesDir, "torrents")
     private val session = SessionManager()
     private val lock = Any()
 
     private var started = false
+    @Volatile private var starting = false
     private var error: String = ""
     private var savePath: String = ""
-    private var warning: String = ""
+    private var savePathRemovable = false
+    private var storageNote: String = ""
+    private var runtimeWarning: String = ""
     private var needsPermission = false
     private var finishedRingtone: Ringtone? = null
     private var lastFinishedSoundAt = 0L
@@ -49,12 +61,19 @@ class TorrentEngine(context: Context) {
     private var statusCache: Pair<Long, String>? = null
     private val entries = LinkedHashMap<String, StoredTorrent>()
     private val appliedPriorities = HashMap<String, String>()
+    private val streamCache = HashMap<String, StreamFile>()
+    private val activeStreams = HashMap<String, Int>()
+    private val steeredPieces = HashMap<String, Int>()
 
     private val finishedListener = object : AlertListener {
         override fun types(): IntArray = intArrayOf(AlertType.TORRENT_FINISHED.swig())
 
         override fun alert(alert: Alert<*>) {
             playFinishedSound()
+            val hash = (alert as? TorrentAlert<*>)
+                ?.handle()
+                ?.let { handle -> runCatching { handle.infoHash().toHex() }.getOrNull() }
+            if (hash != null) requestResumeSave(hash)
         }
     }
 
@@ -77,6 +96,7 @@ class TorrentEngine(context: Context) {
                     pauseHandle(handle)
                 }
             }
+            requestResumeSave(hash)
         }
     }
 
@@ -87,10 +107,21 @@ class TorrentEngine(context: Context) {
     fun start() {
         synchronized(lock) {
             if (started) return
+            stopping = false
+            starting = true
 
-            val location = TorrentStorage.resolve(appContext)
+            val location = runCatching { TorrentStorage.resolve(appContext) }.getOrElse { failure ->
+                error = failure.message ?: failure.javaClass.simpleName
+                savePath = ""
+                storageNote = ""
+                runtimeWarning = ""
+                starting = false
+                return
+            }
             savePath = location.directory.absolutePath
-            warning = location.warning.orEmpty()
+            savePathRemovable = location.removable
+            storageNote = if (location.removable) "" else INTERNAL_STORAGE_NOTE
+            runtimeWarning = ""
             needsPermission = location.needsPermission
 
             try {
@@ -109,6 +140,9 @@ class TorrentEngine(context: Context) {
                 handles.clear()
                 trackerUrls.clear()
                 appliedPriorities.clear()
+                streamCache.clear()
+                activeStreams.clear()
+                steeredPieces.clear()
                 session.addListener(finishedListener)
                 session.addListener(metadataListener)
 
@@ -130,25 +164,56 @@ class TorrentEngine(context: Context) {
                     }
                 }
                 persistIfChanged(changed)
+                startResumeSaver()
+                checkStorage()
             } catch (error: Throwable) {
                 this.error = error.message ?: error.javaClass.simpleName
                 started = false
+                stopping = false
+                resumeExecutor?.shutdownNow()
+                resumeExecutor = null
                 runCatching { session.stop() }
+            } finally {
+                starting = false
             }
         }
     }
 
     fun stop() {
         synchronized(lock) {
-            if (!started) return
+            if (!started || stopping) return
+            stopping = true
+        }
+
+        val executor = synchronized(lock) {
+            resumeExecutor.also { resumeExecutor = null }
+        }
+        executor?.shutdownNow()
+        val flushResume = synchronized(lock) { runtimeWarning != STORAGE_LOST_WARNING }
+        saveAllResumeData(flush = flushResume)
+
+        synchronized(lock) {
+            if (!started) {
+                stopping = false
+                return
+            }
             persist()
             started = false
+            stopping = false
             session.removeListener(finishedListener)
             session.removeListener(metadataListener)
             runCatching { session.stop() }
             handles.clear()
             trackerUrls.clear()
+            streamCache.clear()
+            activeStreams.clear()
+            steeredPieces.clear()
         }
+    }
+
+    fun onStorageChanged() {
+        refreshSavePath()
+        checkStorage()
     }
 
     fun add(magnet: String): String {
@@ -161,6 +226,7 @@ class TorrentEngine(context: Context) {
 
         synchronized(lock) {
             if (!started) throw IllegalStateException("Торрент-движок не запущен")
+            requireStorage(savePath)
 
             val magnet = if (link.matches(Regex("(?i)[a-f0-9]{40}"))) {
                 "magnet:?xt=urn:btih:$link"
@@ -211,6 +277,7 @@ class TorrentEngine(context: Context) {
 
         synchronized(lock) {
             if (!started) throw IllegalStateException("Торрент-движок не запущен")
+            requireStorage(savePath)
 
             val hash = info.infoHash().toHex()
             torrentFiles.mkdirs()
@@ -278,12 +345,14 @@ class TorrentEngine(context: Context) {
             handle(hash)?.let(::pauseHandle)
             entries[hash] = entry.copy(paused = true, awaitingSelection = false)
             persist()
+            requestResumeSave(hash)
         }
     }
 
     fun resume(hash: String) {
         synchronized(lock) {
             val entry = entries[hash] ?: return
+            if (started) requireStorage(entry.savePath.ifBlank { savePath })
             val updated = entry.copy(
                 paused = false,
                 detached = false,
@@ -293,13 +362,20 @@ class TorrentEngine(context: Context) {
             persist()
 
             if (!started) return
+            val target = updated.savePath.ifBlank { savePath }
             val handle = handle(hash)
-            if (handle == null) {
+            if (handle != null && updated.files.isNotEmpty() && !hasWantedFiles(updated, target)) {
+                removeHandle(hash)
+                appliedPriorities.remove(hash)
+                resumeStore.delete(hash)
+                addToSession(updated)
+            } else if (handle == null) {
                 addToSession(updated)
             } else {
                 applyPriorities(handle, updated)
                 handle.resume()
             }
+            requestResumeSave(hash)
         }
     }
 
@@ -309,6 +385,7 @@ class TorrentEngine(context: Context) {
             if (entry.files.isEmpty()) {
                 throw IllegalArgumentException("Файлы ещё не известны")
             }
+            if (start) requireStorage(entry.savePath.ifBlank { savePath })
             val known = entry.files.map { it.index }.toSet()
             val selected = indexes.filter { it in known }.toSet()
             if (selected.isEmpty()) {
@@ -333,6 +410,7 @@ class TorrentEngine(context: Context) {
                 applyPriorities(handle, updated)
                 if (start) handle.resume() else pauseHandle(handle)
             }
+            requestResumeSave(hash)
         }
     }
 
@@ -340,6 +418,7 @@ class TorrentEngine(context: Context) {
         synchronized(lock) {
             removeHandle(hash)
             appliedPriorities.remove(hash)
+            resumeStore.delete(hash)
             entries.remove(hash)?.let { entry ->
                 deleteSavedTorrent(entry.torrentPath)
             }
@@ -352,6 +431,7 @@ class TorrentEngine(context: Context) {
             val current = entries[hash] ?: return
             removeHandle(hash)
             appliedPriorities.remove(hash)
+            resumeStore.delete(hash)
             val updated = current.copy(paused = true, detached = true, finished = false)
             entries[hash] = updated
             persist()
@@ -375,6 +455,7 @@ class TorrentEngine(context: Context) {
             val current = entries.remove(hash) ?: return
             removeHandle(hash)
             appliedPriorities.remove(hash)
+            resumeStore.delete(hash)
             deleteSavedTorrent(current.torrentPath)
             persist()
             current
@@ -383,9 +464,204 @@ class TorrentEngine(context: Context) {
     }
 
     fun statusJson(includeFiles: Boolean = false): String {
+        if (starting) return startingStatusJson()
         val full = fullStatusJson()
         return if (includeFiles) full else withoutFiles(full)
     }
+
+    private fun startingStatusJson(): String {
+        val (freeSpace, totalSpace) = storageSpace()
+        return JSONObject()
+            .put("running", true)
+            .put("savePath", savePath)
+            .put("freeSpace", freeSpace)
+            .put("totalSpace", totalSpace)
+            .put("warning", warningText())
+            .put("needsStoragePermission", needsPermission)
+            .put("dhtRunning", false)
+            .put("dhtNodes", 0)
+            .put("error", "")
+            .put("torrents", JSONArray())
+            .toString()
+    }
+
+    fun prepareStream(hash: String, fileIndex: Int): StreamFile? {
+        synchronized(lock) {
+            if (!started) return null
+            val entry = entries[hash] ?: return null
+            if (!TorrentStorage.available(appContext, entry.savePath.ifBlank { savePath })) {
+                runtimeWarning = STORAGE_LOST_WARNING
+                statusCache = null
+                return null
+            }
+            val handle = handle(hash) ?: return null
+            val stream = resolveStreamFile(entry, handle, fileIndex) ?: return null
+
+            val files = if (entry.files.any { it.index == fileIndex }) {
+                entry.files.map { file ->
+                    if (file.index == fileIndex) file.copy(wanted = true) else file
+                }
+            } else {
+                entry.files + StoredFile(stream.relativePath, stream.size, fileIndex)
+            }
+            val updated = entry.copy(
+                files = files,
+                detached = false,
+                awaitingSelection = false
+            )
+            if (updated != entry) {
+                entries[hash] = updated
+                persist()
+            }
+
+            applyPriorities(handle, updated)
+
+            val key = streamKey(hash, fileIndex)
+            streamCache[key] = stream
+            return stream
+        }
+    }
+
+    fun streamAvailable(hash: String, fileIndex: Int, offset: Long): Long {
+        val key = streamKey(hash, fileIndex)
+        val stream = synchronized(lock) { streamCache[key] } ?: resolveStreamFile(hash, fileIndex) ?: return 0L
+        if (offset < 0L || offset >= stream.size) return 0L
+        val handle = handle(hash) ?: return 0L
+        val status = runCatching { handle.status(TorrentHandle.QUERY_PIECES) }.getOrNull() ?: return 0L
+        val pieces = runCatching { status.pieces() }.getOrNull() ?: return 0L
+        val count = runCatching { pieces.size() }.getOrDefault(0)
+        if (count <= 0) return 0L
+
+        val startPiece = ((stream.fileOffset + offset) / stream.pieceLength).toInt()
+        val lastPiece = ((stream.fileOffset + stream.size - 1L) / stream.pieceLength).toInt()
+        var piece = startPiece
+        while (piece <= lastPiece && piece < count && pieces.getBit(piece)) piece++
+        val end = minOf(stream.fileOffset + stream.size, piece.toLong() * stream.pieceLength)
+        return (end - (stream.fileOffset + offset)).coerceAtLeast(0L)
+    }
+
+    fun steerStream(hash: String, fileIndex: Int, offset: Long) {
+        val key = streamKey(hash, fileIndex)
+        val stream = synchronized(lock) { streamCache[key] } ?: resolveStreamFile(hash, fileIndex) ?: return
+        if (offset < 0L || offset >= stream.size) return
+        val piece = ((stream.fileOffset + offset) / stream.pieceLength).toInt()
+        synchronized(lock) {
+            if (steeredPieces[key] == piece) return
+        }
+        val applied = handle(hash)?.let { handle ->
+            runCatching { handle.setSequentialRange(piece) }.isSuccess
+        } ?: false
+        if (applied) {
+            synchronized(lock) { steeredPieces[key] = piece }
+        }
+    }
+
+    fun awaitStreamBytes(
+        hash: String,
+        fileIndex: Int,
+        offset: Long,
+        minBytes: Long,
+        timeoutMs: Long
+    ): Long {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            val available = streamAvailable(hash, fileIndex, offset)
+            if (available >= minBytes) return available
+            try {
+                Thread.sleep(STREAM_POLL_MS)
+            } catch (error: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return available
+            }
+        }
+        return streamAvailable(hash, fileIndex, offset)
+    }
+
+    fun streamOpened(hash: String, fileIndex: Int, offset: Long) {
+        val key = streamKey(hash, fileIndex)
+        synchronized(lock) {
+            activeStreams[key] = (activeStreams[key] ?: 0) + 1
+        }
+        val stream = synchronized(lock) { streamCache[key] } ?: resolveStreamFile(hash, fileIndex) ?: return
+        val handle = handle(hash) ?: return
+        val piece = ((stream.fileOffset + offset.coerceIn(0L, stream.size - 1L)) / stream.pieceLength).toInt()
+        runCatching { handle.unsetFlags(TorrentFlags.AUTO_MANAGED) }
+        runCatching { handle.resume() }
+        runCatching { handle.setSequentialRange(piece) }
+        synchronized(lock) {
+            steeredPieces[key] = piece
+            entries[hash]?.let { entry ->
+                val updated = entry.copy(
+                    paused = false,
+                    detached = false,
+                    awaitingSelection = false
+                )
+                if (updated != entry) {
+                    entries[hash] = updated
+                    persist()
+                }
+            }
+        }
+    }
+
+    fun streamClosed(hash: String, fileIndex: Int) {
+        val key = streamKey(hash, fileIndex)
+        val clear = synchronized(lock) {
+            val count = activeStreams[key] ?: 0
+            if (count <= 1) {
+                activeStreams.remove(key)
+            } else {
+                activeStreams[key] = count - 1
+            }
+            activeStreams.keys.none { it.startsWith("$hash:") }
+        }
+        if (!clear) return
+
+        handle(hash)?.let { handle ->
+            runCatching { handle.unsetFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD) }
+        }
+        synchronized(lock) {
+            steeredPieces.keys.removeAll { it.startsWith("$hash:") }
+        }
+    }
+
+    private fun resolveStreamFile(hash: String, fileIndex: Int): StreamFile? {
+        synchronized(lock) {
+            val entry = entries[hash] ?: return null
+            val handle = handle(hash) ?: return null
+            val stream = resolveStreamFile(entry, handle, fileIndex) ?: return null
+            streamCache[streamKey(hash, fileIndex)] = stream
+            return stream
+        }
+    }
+
+    private fun resolveStreamFile(
+        entry: StoredTorrent,
+        handle: TorrentHandle,
+        fileIndex: Int
+    ): StreamFile? {
+        val info = runCatching { handle.torrentFile() }.getOrNull() ?: return null
+        val storage = runCatching { info.files() }.getOrNull() ?: return null
+        if (fileIndex !in 0 until storage.numFiles()) return null
+        if (runCatching { storage.padFileAt(fileIndex) }.getOrDefault(false)) return null
+        val size = runCatching { storage.fileSize(fileIndex) }.getOrDefault(0L)
+        val relative = runCatching { storage.filePath(fileIndex) }.getOrDefault("")
+        if (size <= 0L || relative.isBlank()) return null
+        val fileOffset = runCatching { storage.fileOffset(fileIndex) }.getOrDefault(0L)
+        val pieceLength = info.pieceLength().coerceAtLeast(1)
+        return StreamFile(
+            hash = entry.hash,
+            index = fileIndex,
+            relativePath = relative,
+            file = File(entry.savePath.ifBlank { savePath }, relative),
+            size = size,
+            fileOffset = fileOffset,
+            firstPiece = (fileOffset / pieceLength).toInt(),
+            pieceLength = pieceLength
+        )
+    }
+
+    private fun streamKey(hash: String, fileIndex: Int): String = "$hash:$fileIndex"
 
     private fun fullStatusJson(): String = synchronized(lock) {
         statusCache?.let { (at, json) ->
@@ -573,7 +849,7 @@ class TorrentEngine(context: Context) {
                 .put("savePath", savePath)
                 .put("freeSpace", freeSpace)
                 .put("totalSpace", totalSpace)
-                .put("warning", warning)
+                .put("warning", warningText())
                 .put("needsStoragePermission", needsPermission)
                 .put("dhtRunning", started && runCatching { session.isDhtRunning() }.getOrDefault(false))
                 .put("dhtNodes", if (started) runCatching { session.dhtNodes() }.getOrDefault(0) else 0)
@@ -658,34 +934,22 @@ class TorrentEngine(context: Context) {
         if (entry.detached) return
         try {
             val target = entry.savePath.ifBlank { savePath }
-            val torrentFile = entry.torrentPath.takeIf { it.isNotBlank() }?.let(::File)
-            val data = torrentFile?.takeIf { it.isFile }?.readBytes()
-            if (data != null) {
-                val info = runCatching { TorrentInfo(data) }.getOrNull()
-                if (info == null) {
-                    throw IllegalStateException("Не удалось прочитать .torrent-файл")
-                }
-                var current = entry
-                val files = mergeFiles(current.files, filesFromInfo(info))
-                if (files.isNotEmpty() && files != current.files) {
-                    current = current.copy(files = files)
-                    entries[current.hash] = current
+            val blocked = storageBlockReason(target)
+            if (blocked != null) {
+                runtimeWarning = blocked
+                statusCache = null
+                if (!entry.paused) {
+                    entries[entry.hash] = entry.copy(paused = true)
                     persist()
                 }
-                addTorrentData(data, target, current, info)
-                appliedPriorities[current.hash] = wantedSignature(current.files)
+                return
+            }
+            val resume = loadResume(entry, target)
+            if (resume.params != null) {
+                addFromResume(entry, resume.params, target)
+                appliedPriorities[entry.hash] = wantedSignature(entry.files)
             } else {
-                if (entry.magnet.isBlank()) {
-                    throw IllegalStateException("Файл .torrent не найден")
-                }
-                val params = AddTorrentParams.parseMagnetUri(entry.magnet)
-                params.savePath = target
-                var flags = params.flags
-                    .and_(TorrentFlags.AUTO_MANAGED.inv())
-                    .and_(TorrentFlags.PAUSED.inv())
-                if (entry.paused) flags = flags.or_(TorrentFlags.PAUSED)
-                params.flags = flags
-                session.swig().async_add_torrent(params.swig())
+                addWithTorrentFileOrMagnet(entry, target, resume.skipCheck)
             }
             if (entry.paused) handle(entry.hash)?.let(::pauseHandle)
         } catch (error: Throwable) {
@@ -693,11 +957,189 @@ class TorrentEngine(context: Context) {
         }
     }
 
+    private fun addWithTorrentFileOrMagnet(
+        entry: StoredTorrent,
+        target: String,
+        skipCheck: Boolean
+    ) {
+        val torrentFile = entry.torrentPath.takeIf { it.isNotBlank() }?.let(::File)
+        val data = torrentFile?.takeIf { it.isFile }?.readBytes()
+        if (data != null) {
+            val info = runCatching { TorrentInfo(data) }.getOrNull()
+                ?: throw IllegalStateException("Не удалось прочитать .torrent-файл")
+            var current = entry
+            val files = mergeFiles(current.files, filesFromInfo(info))
+            if (files.isNotEmpty() && files != current.files) {
+                current = current.copy(files = files)
+                entries[current.hash] = current
+                persist()
+            }
+            addTorrentData(data, target, current, info, skipCheck)
+            appliedPriorities[current.hash] = wantedSignature(current.files)
+            return
+        }
+
+        if (entry.magnet.isBlank()) {
+            throw IllegalStateException("Файл .torrent не найден")
+        }
+        val params = AddTorrentParams.parseMagnetUri(entry.magnet)
+        params.savePath = target
+        applyAddFlags(params, entry, skipCheck)
+        session.swig().async_add_torrent(params.swig())
+    }
+
+    private fun loadResume(entry: StoredTorrent, target: String): ResumeLoad {
+        val skipCheck = !hasWantedFiles(entry, target)
+        val data = resumeStore.load(entry.hash)
+            ?: return ResumeLoad(null, skipCheck)
+        val params = runCatching {
+            val ec = error_code()
+            val decoded = libtorrent.read_resume_data_ex(byte_vector(data), ec)
+            if (ec.value() != 0) null else AddTorrentParams(decoded)
+        }.getOrNull() ?: return ResumeLoad(null, skipCheck)
+
+        val hashes = params.infoHashes
+        val hash = runCatching {
+            if (hashes.hasV1()) hashes.getV1().toHex() else hashes.getBest().toHex()
+        }.getOrNull() ?: return ResumeLoad(null, skipCheck)
+        if (!hash.equals(entry.hash, ignoreCase = true)) return ResumeLoad(null, skipCheck)
+        if (!samePath(params.savePath, target)) return ResumeLoad(null, skipCheck)
+        if (!filesPresent(entry, target)) return ResumeLoad(null, skipCheck)
+        if (isFruitlessCheck(params)) {
+            resumeStore.delete(entry.hash)
+            return ResumeLoad(null, true)
+        }
+        return ResumeLoad(params, false)
+    }
+
+    private fun isFruitlessCheck(params: AddTorrentParams): Boolean {
+        val data = params.swig()
+        if (data.getTotal_downloaded() > 0L) return false
+        if (!data.get_unfinished_pieces().isEmpty()) return false
+        val pieces = data.get_have_pieces()
+        return pieces.empty() || pieces.none_set()
+    }
+
+    private fun hasWantedFiles(entry: StoredTorrent, target: String): Boolean =
+        entry.files.any { it.wanted && File(target, it.path).isFile }
+
+    private fun filesPresent(entry: StoredTorrent, target: String): Boolean {
+        val wanted = entry.files.filter { it.wanted }
+        if (wanted.isEmpty()) return true
+        for (file in wanted) {
+            val stored = File(target, file.path)
+            if (!stored.isFile) return false
+            val length = stored.length()
+            if (length > file.size) return false
+            if (entry.finished && length != file.size) return false
+        }
+        return true
+    }
+
+    private fun addFromResume(
+        entry: StoredTorrent,
+        params: AddTorrentParams,
+        target: String
+    ) {
+        params.savePath = target
+        applyAddFlags(params, entry, skipCheck = false)
+
+        val info = params.torrentInfo
+        if (info != null && entry.files.isNotEmpty()) {
+            val priorities = prioritiesFor(info, entry.files)
+            if (priorities.isNotEmpty()) params.filePriorities(priorities)
+        }
+        session.swig().async_add_torrent(params.swig())
+    }
+
+    private fun applyAddFlags(
+        params: AddTorrentParams,
+        entry: StoredTorrent,
+        skipCheck: Boolean
+    ) {
+        var flags = params.flags
+            .and_(TorrentFlags.AUTO_MANAGED.inv())
+            .and_(TorrentFlags.PAUSED.inv())
+        if (entry.paused) flags = flags.or_(TorrentFlags.PAUSED)
+        if (skipCheck) flags = flags.or_(TorrentFlags.NO_VERIFY_FILES)
+        params.flags = flags
+    }
+
+    private fun samePath(left: String, right: String): Boolean {
+        if (left.isBlank() || right.isBlank()) return false
+        val leftPath = runCatching { File(left).canonicalPath }
+            .getOrElse { File(left).absolutePath }
+        val rightPath = runCatching { File(right).canonicalPath }
+            .getOrElse { File(right).absolutePath }
+        return leftPath == rightPath
+    }
+
+    private fun startResumeSaver() {
+        val executor = Executors.newSingleThreadScheduledExecutor { runnable ->
+            Thread(runnable, "torrent-resume").apply { isDaemon = true }
+        }
+        resumeExecutor = executor
+        executor.scheduleWithFixedDelay(
+            { saveDirtyResumeData() },
+            RESUME_SAVE_INTERVAL_MS,
+            RESUME_SAVE_INTERVAL_MS,
+            TimeUnit.MILLISECONDS
+        )
+        executor.scheduleWithFixedDelay(
+            { runCatching { checkStorage() } },
+            STORAGE_CHECK_INTERVAL_MS,
+            STORAGE_CHECK_INTERVAL_MS,
+            TimeUnit.MILLISECONDS
+        )
+    }
+
+    private fun requestResumeSave(hash: String) {
+        val executor = synchronized(lock) { resumeExecutor } ?: return
+        runCatching { executor.execute { saveResume(hash) } }
+    }
+
+    private fun saveDirtyResumeData() {
+        val hashes = synchronized(lock) {
+            if (!started || stopping) return
+            entries.values
+                .filter { !it.detached }
+                .mapNotNull { entry ->
+                    val handle = handle(entry.hash) ?: return@mapNotNull null
+                    val dirty = runCatching { handle.needSaveResumeData() }
+                        .getOrDefault(false)
+                    if (dirty) entry.hash else null
+                }
+        }
+        hashes.forEach { saveResume(it) }
+    }
+
+    private fun saveAllResumeData(flush: Boolean) {
+        val hashes = synchronized(lock) {
+            entries.values.filter { !it.detached }.map { it.hash }
+        }
+        hashes.forEach { saveResume(it, flush) }
+    }
+
+    private fun saveResume(hash: String, flush: Boolean = false) {
+        synchronized(resumeSaveLock) {
+            val handle = handle(hash) ?: return
+            val data = runCatching {
+                var flags = TorrentHandle.SAVE_INFO_DICT
+                if (flush) flags = flags.or_(TorrentHandle.FLUSH_DISK_CACHE)
+                val params = AddTorrentParams(handle.swig().get_resume_data(flags))
+                AddTorrentParams.writeResumeDataBuf(params)
+            }.getOrNull() ?: return
+            if (data.isEmpty()) return
+            runCatching { resumeStore.save(hash, data) }
+        }
+    }
+
     private fun addTorrentData(
         data: ByteArray,
         target: String,
         entry: StoredTorrent,
-        info: TorrentInfo
+        info: TorrentInfo,
+        skipCheck: Boolean
     ) {
         val node = BDecodeNode.bdecode(data).swig()
         val ec = error_code()
@@ -707,11 +1149,7 @@ class TorrentEngine(context: Context) {
         }
 
         params.savePath = target
-        var flags = params.flags
-            .and_(TorrentFlags.AUTO_MANAGED.inv())
-            .and_(TorrentFlags.PAUSED.inv())
-        if (entry.paused) flags = flags.or_(TorrentFlags.PAUSED)
-        params.flags = flags
+        applyAddFlags(params, entry, skipCheck)
 
         val priorities = prioritiesFor(info, entry.files)
         if (priorities.isNotEmpty()) params.filePriorities(priorities)
@@ -754,6 +1192,85 @@ class TorrentEngine(context: Context) {
 
     private fun wantedSignature(files: List<StoredFile>): String =
         files.joinToString(",") { "${it.index}:${if (it.wanted) 1 else 0}" }
+
+    private fun refreshSavePath() {
+        synchronized(lock) {
+            if (!started || savePathRemovable) return
+            if (!TorrentStorage.available(appContext, savePath)) return
+        }
+        val location = runCatching { TorrentStorage.resolve(appContext) }.getOrNull() ?: return
+        if (!location.removable) return
+        val free = runCatching { StatFs(location.directory.absolutePath).availableBytes }.getOrDefault(0L)
+        if (free < MIN_FREE_BYTES) return
+        synchronized(lock) {
+            if (!started || savePathRemovable) return
+            savePath = location.directory.absolutePath
+            savePathRemovable = true
+            storageNote = ""
+            needsPermission = location.needsPermission
+            statusCache = null
+        }
+    }
+
+    private fun checkStorage() {
+        val paused = ArrayList<String>()
+        synchronized(lock) {
+            if (!started || stopping) return
+            val targets = buildSet {
+                if (savePath.isNotBlank()) add(savePath)
+                entries.values.forEach { entry ->
+                    if (!entry.detached) add(entry.savePath.ifBlank { savePath })
+                }
+            }.filter { it.isNotBlank() }
+
+            val blocked = LinkedHashMap<String, String>()
+            targets.forEach { target ->
+                storageBlockReason(target)?.let { reason -> blocked[target] = reason }
+            }
+
+            val nextWarning = when {
+                blocked.values.any { it == STORAGE_LOST_WARNING } -> STORAGE_LOST_WARNING
+                blocked.isNotEmpty() -> LOW_SPACE_WARNING
+                else -> ""
+            }
+            val warningChanged = nextWarning != runtimeWarning
+            runtimeWarning = nextWarning
+
+            entries.values.toList().forEach { entry ->
+                if (entry.detached || entry.paused) return@forEach
+                val target = entry.savePath.ifBlank { savePath }
+                if (target in blocked) {
+                    entries[entry.hash] = entry.copy(paused = true)
+                    paused += entry.hash
+                }
+            }
+
+            if (paused.isNotEmpty()) {
+                persist()
+            } else if (warningChanged) {
+                statusCache = null
+            }
+        }
+        paused.forEach { hash -> handle(hash)?.let(::pauseHandle) }
+    }
+
+    private fun warningText(): String = listOf(storageNote, runtimeWarning)
+        .filter { it.isNotBlank() }
+        .distinct()
+        .joinToString(" ")
+
+    private fun storageBlockReason(target: String): String? {
+        if (!TorrentStorage.available(appContext, target)) return STORAGE_LOST_WARNING
+        val free = runCatching { StatFs(target).availableBytes }.getOrDefault(Long.MAX_VALUE)
+        return if (free < MIN_FREE_BYTES) LOW_SPACE_WARNING else null
+    }
+
+    private fun requireStorage(target: String) {
+        val reason = storageBlockReason(target) ?: return
+        runtimeWarning = reason
+        statusCache = null
+        throw IllegalStateException(reason)
+    }
 
     private fun storageSpace(): Pair<Long, Long> {
         val path = savePath.ifBlank { appContext.filesDir.absolutePath }
@@ -840,7 +1357,22 @@ class TorrentEngine(context: Context) {
         statusCache = null
     }
 
+    private data class ResumeLoad(
+        val params: AddTorrentParams?,
+        val skipCheck: Boolean
+    )
+
     private companion object {
         const val STATUS_CACHE_MS = 3_000L
+        const val STREAM_POLL_MS = 300L
+        const val RESUME_SAVE_INTERVAL_MS = 30_000L
+        const val STORAGE_CHECK_INTERVAL_MS = 3_000L
+        const val MIN_FREE_BYTES = 512L * 1024L * 1024L
+        const val INTERNAL_STORAGE_NOTE =
+            "Внешний накопитель не найден — загрузки сохраняются во внутреннюю память."
+        const val STORAGE_LOST_WARNING =
+            "Накопитель отключён — загрузки на нём приостановлены. Подключите диск и нажмите «Продолжить»."
+        const val LOW_SPACE_WARNING =
+            "Мало свободного места на накопителе — загрузки приостановлены."
     }
 }

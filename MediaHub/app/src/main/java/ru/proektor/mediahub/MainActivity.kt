@@ -23,6 +23,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.fragment.app.Fragment
+import ru.proektor.mediahub.data.BackgroundStyle
 import ru.proektor.mediahub.data.BackgroundTheme
 import ru.proektor.mediahub.data.BeachActivity
 import ru.proektor.mediahub.data.Prefs
@@ -34,6 +35,7 @@ import ru.proektor.mediahub.ui.IptvFragment
 import ru.proektor.mediahub.ui.SettingsFragment
 import ru.proektor.mediahub.ui.TorrentsFragment
 import ru.proektor.mediahub.ui.background.PixelBackgroundView
+import ru.proektor.mediahub.ui.background.SceneLight
 
 class MainActivity : AppCompatActivity() {
 
@@ -44,10 +46,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var contentRoot: View
     private var currentTab = 0
     private var pendingFolder: String? = null
+    private var style = BackgroundStyle.BEACH
     private var scene = BackgroundTheme.DARK
     private var activity = BeachActivity.KITE
     private var debugActivity: BeachActivity? = null
     private var debugScene: BackgroundTheme? = null
+    private var debugStyle: BackgroundStyle? = null
     private var appliedAccent = 0
     private var screensaverOn = false
     private var pendingAccent = false
@@ -70,6 +74,7 @@ class MainActivity : AppCompatActivity() {
         when (key) {
             Prefs.KEY_BACKGROUND_ENABLED -> onBackgroundChanged()
             Prefs.KEY_BACKGROUND_DIM, Prefs.KEY_BACKGROUND_ANIMATED -> applyBackground()
+            Prefs.KEY_BACKGROUND_STYLE -> onBackgroundStyleChanged()
         }
     }
 
@@ -83,6 +88,7 @@ class MainActivity : AppCompatActivity() {
         val initial = resolve()
         activity = initial.activity
         scene = initial.scene
+        style = initial.style
         setTheme(R.style.Theme_MediaHub)
         super.onCreate(savedInstanceState)
         appliedAccent = AppTheme.accentOverlay(scene)
@@ -120,7 +126,7 @@ class MainActivity : AppCompatActivity() {
             }
         })
 
-        val tab = savedInstanceState?.getInt(KEY_TAB, 0) ?: 0
+        val tab = savedInstanceState?.getInt(KEY_TAB, 0) ?: prefs.lastTab
         showTab(tab)
         tabs.getOrNull(tab)?.requestFocus()
         handleIntent(intent)
@@ -146,6 +152,7 @@ class MainActivity : AppCompatActivity() {
         autoHandler.removeCallbacks(autoTick)
         idleHandler.removeCallbacks(idleRunnable)
         leaveScreensaverForPause()
+        idleTimeoutMs = IDLE_MS
         background.pause()
         super.onPause()
     }
@@ -280,14 +287,19 @@ class MainActivity : AppCompatActivity() {
         val forcedScene = intent.getStringExtra(EXTRA_SCENE)?.let { id ->
             BackgroundTheme.values().firstOrNull { it.id == id }
         }
-        if (forcedActivity != null || forcedScene != null) {
+        val forcedStyle = intent.getStringExtra(EXTRA_STYLE)?.let { id ->
+            BackgroundStyle.values().firstOrNull { it.id == id }
+        }
+        if (forcedActivity != null || forcedScene != null || forcedStyle != null) {
             if (forcedActivity != null) debugActivity = forcedActivity
             if (forcedScene != null) debugScene = forcedScene
+            if (forcedStyle != null) debugStyle = forcedStyle
             val next = resolve()
+            style = next.style
             scene = next.scene
             activity = next.activity
             appliedAccent = AppTheme.accentOverlay(next.scene)
-            applyBackground(next.scene, next.activity)
+            applyBackground(next)
         }
 
         val idle = intent.getStringExtra(EXTRA_IDLE)?.toLongOrNull()
@@ -303,6 +315,7 @@ class MainActivity : AppCompatActivity() {
         intent.removeExtra(EXTRA_RESUME)
         intent.removeExtra(EXTRA_ACTIVITY)
         intent.removeExtra(EXTRA_SCENE)
+        intent.removeExtra(EXTRA_STYLE)
         intent.removeExtra(EXTRA_IDLE)
     }
 
@@ -325,72 +338,112 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun onBackgroundStyleChanged() {
+        if (!syncTheme()) {
+            scheduleAutoCheck()
+            scheduleIdle()
+        }
+    }
+
     private fun scheduleAutoCheck() {
         autoHandler.removeCallbacks(autoTick)
-        if (prefs.backgroundEnabled && debugActivity == null && debugScene == null) {
+        if (prefs.backgroundEnabled && style == BackgroundStyle.BEACH &&
+            debugActivity == null && debugScene == null
+        ) {
             autoHandler.postDelayed(autoTick, AUTO_CHECK_MS)
         }
     }
 
     private data class Resolved(
+        val style: BackgroundStyle,
         val scene: BackgroundTheme,
         val activity: BeachActivity
     )
 
     private fun resolve(): Resolved {
+        val forcedStyle = debugStyle
+        if (forcedStyle != null) {
+            val moment = AppTheme.momentForNow()
+            return Resolved(
+                style = forcedStyle,
+                scene = if (forcedStyle == BackgroundStyle.QUIDDITCH) BackgroundTheme.DARK
+                else debugScene ?: moment.scene,
+                activity = debugActivity ?: moment.activity
+            )
+        }
         if (debugActivity != null || debugScene != null) {
             val moment = AppTheme.momentForNow()
             return Resolved(
+                style = BackgroundStyle.BEACH,
                 scene = debugScene ?: moment.scene,
                 activity = debugActivity ?: moment.activity
             )
         }
         if (!prefs.backgroundEnabled) {
-            return Resolved(BackgroundTheme.DARK, activity)
+            return Resolved(prefs.backgroundStyle, BackgroundTheme.DARK, activity)
+        }
+        if (prefs.backgroundStyle == BackgroundStyle.QUIDDITCH) {
+            return Resolved(BackgroundStyle.QUIDDITCH, BackgroundTheme.DARK, activity)
         }
         val moment = AppTheme.momentForNow()
-        return Resolved(moment.scene, moment.activity)
+        return Resolved(BackgroundStyle.BEACH, moment.scene, moment.activity)
+    }
+
+    private fun currentLight(): SceneLight {
+        val forced = debugScene
+        return if (forced != null && forced != BackgroundTheme.DARK) {
+            SceneLight(forced, forced, 0f)
+        } else {
+            AppTheme.lightForNow()
+        }
     }
 
     private fun applyBackground(
-        resolved: BackgroundTheme = scene,
-        act: BeachActivity = activity
+        resolved: Resolved = Resolved(style, scene, activity)
     ) {
-        scene = resolved
-        activity = act
-        background.setScene(resolved)
-        background.setActivity(act)
+        style = resolved.style
+        scene = resolved.scene
+        activity = resolved.activity
+        background.setStyle(style)
+        background.setLight(currentLight())
+        background.setScene(scene)
+        background.setActivity(activity)
         background.dimLevel = prefs.backgroundDim
         background.animated = prefs.backgroundAnimated && animationsEnabled()
-        background.visibility = if (resolved == BackgroundTheme.DARK) View.GONE else View.VISIBLE
+        val visible = prefs.backgroundEnabled &&
+            (style == BackgroundStyle.QUIDDITCH || scene != BackgroundTheme.DARK)
+        background.visibility = if (visible) View.VISIBLE else View.GONE
     }
 
     private fun syncTheme(): Boolean {
         val next = resolve()
-        if (next.scene == scene && next.activity == activity) return false
+        background.setLight(currentLight())
+        if (next.style == style && next.scene == scene && next.activity == activity) return false
 
         if (AppTheme.accentOverlay(next.scene) != appliedAccent) {
             if (screensaverOn) {
                 pendingAccent = true
-                applyBackground(next.scene, next.activity)
+                applyBackground(next)
                 return false
             }
             recreate()
             return true
         }
-        applyBackground(next.scene, next.activity)
+        applyBackground(next)
         return false
     }
 
     private fun scheduleIdle() {
         idleHandler.removeCallbacks(idleRunnable)
-        if (!screensaverOn && prefs.backgroundEnabled && scene != BackgroundTheme.DARK) {
+        val active = style == BackgroundStyle.QUIDDITCH || scene != BackgroundTheme.DARK
+        if (!screensaverOn && prefs.backgroundEnabled && active) {
             idleHandler.postDelayed(idleRunnable, idleTimeoutMs)
         }
     }
 
     private fun enterScreensaver() {
-        if (screensaverOn || !prefs.backgroundEnabled || scene == BackgroundTheme.DARK) return
+        val active = style == BackgroundStyle.QUIDDITCH || scene != BackgroundTheme.DARK
+        if (screensaverOn || !prefs.backgroundEnabled || !active) return
         if (isModalFocus(currentFocus)) {
             idleHandler.postDelayed(idleRunnable, idleTimeoutMs)
             return
@@ -398,6 +451,7 @@ class MainActivity : AppCompatActivity() {
 
         focusBeforeIdle = currentFocus
         screensaverOn = true
+        idleTimeoutMs = IDLE_MS
         currentFocus?.clearFocus()
         contentRoot.visibility = View.GONE
         topBar.visibility = View.GONE
@@ -484,6 +538,7 @@ class MainActivity : AppCompatActivity() {
         private const val EXTRA_RESUME = "mediahub.resume"
         private const val EXTRA_ACTIVITY = "mediahub.activity"
         private const val EXTRA_SCENE = "mediahub.scene"
+        private const val EXTRA_STYLE = "mediahub.style"
         private const val EXTRA_IDLE = "mediahub.idle"
         private const val AUTO_CHECK_MS = 60 * 1000L
         private const val IDLE_MS = 5 * 60 * 1000L

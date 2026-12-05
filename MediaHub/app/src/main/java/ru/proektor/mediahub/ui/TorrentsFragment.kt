@@ -36,6 +36,8 @@ import ru.proektor.mediahub.data.TorrentDownloads
 import ru.proektor.mediahub.data.TorrentDownloads.Item as DownloadItem
 import ru.proektor.mediahub.data.TorrentDownloads.State as DownloadState
 import ru.proektor.mediahub.data.TorrentPluginClient
+import ru.proektor.mediahub.data.TorrentStream
+import ru.proektor.mediahub.util.QrCode
 import ru.proektor.mediahub.util.formatRuntime
 import ru.proektor.mediahub.util.formatSize
 import java.io.File
@@ -54,6 +56,7 @@ class TorrentsFragment : Fragment() {
     private lateinit var permission: Button
     private lateinit var webUrl: TextView
     private lateinit var pin: TextView
+    private lateinit var qr: ImageView
     private lateinit var savePath: TextView
     private lateinit var warning: TextView
     private lateinit var error: TextView
@@ -89,6 +92,9 @@ class TorrentsFragment : Fragment() {
 
     private var pluginInstalled = false
     private var running = false
+    private var streamSupported = false
+    private var streamBaseUrl = ""
+    private var streamPin = ""
     private var lastBindAttempt = 0L
     private var permissionRequested = false
     private var downloadsFolder: File? = null
@@ -130,6 +136,7 @@ class TorrentsFragment : Fragment() {
         permission = view.findViewById(R.id.permission)
         webUrl = view.findViewById(R.id.webUrl)
         pin = view.findViewById(R.id.pin)
+        qr = view.findViewById(R.id.qrCode)
         savePath = view.findViewById(R.id.savePath)
         warning = view.findViewById(R.id.warning)
         error = view.findViewById(R.id.error)
@@ -335,6 +342,7 @@ class TorrentsFragment : Fragment() {
             pluginState.text = getString(R.string.torrents_plugin_error)
             setText(modeState, "")
             setText(error, pluginError?.let { getString(R.string.torrents_error, it) }.orEmpty())
+            QrCode.show(qr, "")
             return
         }
 
@@ -363,6 +371,11 @@ class TorrentsFragment : Fragment() {
 
     private fun renderHeader(json: JSONObject, pluginError: String?) {
         running = json.optBoolean("running", false)
+        streamSupported = TorrentStream.enabled(json.optBoolean("stream", false))
+        streamPin = json.optString("pin")
+        streamBaseUrl = json.optString("localUrl").ifBlank {
+            localUrlFrom(json.optString("webUrl"))
+        }
         val statusError = json.optString("error")
         pluginState.text = ""
         setText(
@@ -398,6 +411,7 @@ class TorrentsFragment : Fragment() {
                 ""
             }
         )
+        QrCode.show(qr, if (running) QrCode.loginLink(url, pinValue) else "")
         val path = json.optString("savePath")
         if (path.isNotBlank()) lastSavePath = path
         val freeSpace = json.optLong("freeSpace")
@@ -741,6 +755,20 @@ class TorrentsFragment : Fragment() {
                 showFileSelection(item)
             }
         }
+        fun addStream() {
+            if (present.isNotEmpty()) return
+            val streamable = item.parts.filter { streamPartAvailable(item, it) }
+            if (streamable.isEmpty()) return
+            if (streamable.size == 1) {
+                actions += SheetAction(getString(R.string.torrents_stream_now)) {
+                    streamPart(item, streamable.first())
+                }
+            } else {
+                actions += SheetAction(getString(R.string.torrents_stream_choose)) {
+                    showGroup(item)
+                }
+            }
+        }
 
         if (item.hash == null) {
             if (item.parts.size > 1) {
@@ -761,6 +789,7 @@ class TorrentsFragment : Fragment() {
                 openFolderPath(item.path)
             }
         } else if (item.awaitingSelection) {
+            addStream()
             addPlay()
             addSelection()
             actions += SheetAction(getString(R.string.torrents_download_all)) {
@@ -775,6 +804,7 @@ class TorrentsFragment : Fragment() {
                 DownloadState.CHECKING,
                 DownloadState.METADATA,
                 DownloadState.WAITING -> {
+                    addStream()
                     addPlay()
                     actions += SheetAction(getString(R.string.torrents_pause)) {
                         pause(item)
@@ -789,6 +819,7 @@ class TorrentsFragment : Fragment() {
                 }
 
                 DownloadState.PAUSED -> {
+                    addStream()
                     addPlay()
                     actions += SheetAction(getString(R.string.torrents_resume)) {
                         resume(item)
@@ -830,6 +861,7 @@ class TorrentsFragment : Fragment() {
                 }
 
                 DownloadState.MISSING_FILES, DownloadState.ERROR -> {
+                    addStream()
                     actions += SheetAction(getString(R.string.torrents_download_again)) {
                         resume(item)
                     }
@@ -879,11 +911,13 @@ class TorrentsFragment : Fragment() {
         visible.forEachIndexed { index, button ->
             button.nextFocusUpId = visible[(index - 1 + visible.size) % visible.size].id
             button.nextFocusDownId = visible[(index + 1) % visible.size].id
+            button.nextFocusLeftId = button.id
+            button.nextFocusRightId = button.id
         }
         sheet.visibility = View.VISIBLE
         sheet.post {
             if (sheet.visibility == View.VISIBLE) {
-                visible.firstOrNull()?.requestFocus()
+                visible.firstOrNull()?.requestFocusFromTouch()
             }
         }
     }
@@ -897,7 +931,7 @@ class TorrentsFragment : Fragment() {
                     sheet.visibility != View.VISIBLE
                 ) {
                     val target = list.findViewWithTag<View>(key) ?: list.getChildAt(0)
-                    target?.requestFocus()
+                    target?.requestFocusFromTouch()
                 }
             }
         }
@@ -917,31 +951,50 @@ class TorrentsFragment : Fragment() {
             groupList.addView(createGroupRow(item, part))
         }
 
+        bindGroupFocus()
+        groupScroll.scrollTo(0, 0)
         groupScroll.maxHeight = (resources.displayMetrics.heightPixels * 0.45f).toInt()
         groupSheet.visibility = View.VISIBLE
         groupSheet.post {
             if (groupSheet.visibility != View.VISIBLE) return@post
             val target = groupList.getChildAt(0) ?: groupClose
-            target.requestFocus()
+            target.requestFocusFromTouch()
         }
+    }
+
+    private fun bindGroupFocus() {
+        val rows = (0 until groupList.childCount).map(groupList::getChildAt)
+        rows.forEachIndexed { index, row ->
+            if (row.id == View.NO_ID) row.id = View.generateViewId()
+            row.nextFocusLeftId = row.id
+            row.nextFocusRightId = row.id
+            row.nextFocusUpId = if (index > 0) rows[index - 1].id else groupClose.id
+            row.nextFocusDownId = if (index < rows.lastIndex) rows[index + 1].id else groupClose.id
+        }
+
+        groupClose.nextFocusLeftId = groupClose.id
+        groupClose.nextFocusRightId = groupClose.id
+        groupClose.nextFocusUpId = rows.lastOrNull()?.id ?: groupClose.id
+        groupClose.nextFocusDownId = rows.firstOrNull()?.id ?: groupClose.id
     }
 
     private fun createGroupRow(item: DownloadItem, part: TorrentDownloads.Part): View {
         val row = layoutInflater.inflate(R.layout.item_torrent_group_file, groupList, false)
         row.tag = part.path
+        val canStream = streamPartAvailable(item, part)
         val icon = row.findViewById<ImageView>(R.id.icon)
-        icon.setImageResource(if (part.present) R.drawable.ic_play else R.drawable.ic_download)
+        icon.setImageResource(if (part.present || canStream) R.drawable.ic_play else R.drawable.ic_download)
         ImageViewCompat.setImageTintList(
             icon,
             ColorStateList.valueOf(
                 ContextCompat.getColor(
                     requireContext(),
-                    if (part.present) R.color.accent else R.color.text_muted
+                    if (part.present || canStream) R.color.accent else R.color.text_muted
                 )
             )
         )
         row.findViewById<TextView>(R.id.name).text = part.title
-        row.findViewById<TextView>(R.id.meta).text = partMeta(part)
+        row.findViewById<TextView>(R.id.meta).text = partMeta(item, part)
 
         val progress = row.findViewById<ProgressBar>(R.id.progress)
         val showProgress = !part.present && part.size > 0L
@@ -949,21 +1002,28 @@ class TorrentsFragment : Fragment() {
         progress.progress = (part.progress * 1000).roundToInt().coerceIn(0, 1000)
 
         row.setOnClickListener {
-            if (!part.present) {
-                Toast.makeText(
+            when {
+                part.present -> {
+                    playPart(item, part)
+                    hideGroupSheet()
+                }
+
+                canStream -> {
+                    streamPart(item, part)
+                    hideGroupSheet()
+                }
+
+                else -> Toast.makeText(
                     requireContext(),
                     R.string.torrents_no_files,
                     Toast.LENGTH_SHORT
                 ).show()
-                return@setOnClickListener
             }
-            playPart(item, part)
-            hideGroupSheet()
         }
         return row
     }
 
-    private fun partMeta(part: TorrentDownloads.Part): String {
+    private fun partMeta(item: DownloadItem, part: TorrentDownloads.Part): String {
         val meta = mutableListOf<String>()
         if (!part.present) {
             if (part.progress > 0.0) {
@@ -978,7 +1038,11 @@ class TorrentsFragment : Fragment() {
             } else {
                 formatSize(part.size).takeIf { it.isNotBlank() }?.let(meta::add)
             }
-            meta += getString(R.string.torrents_no_files)
+            if (streamPartAvailable(item, part)) {
+                meta += getString(R.string.torrents_stream_now)
+            } else {
+                meta += getString(R.string.torrents_no_files)
+            }
         } else {
             formatSize(part.size).takeIf { it.isNotBlank() }?.let(meta::add)
             formatRuntime(part.duration).takeIf { it.isNotBlank() }?.let(meta::add)
@@ -992,9 +1056,13 @@ class TorrentsFragment : Fragment() {
         groupMeta.text = itemMeta(item)
         item.parts.forEach { part ->
             val row = groupList.findViewWithTag<View>(part.path) ?: return@forEach
-            row.findViewById<TextView>(R.id.meta).text = partMeta(part)
+            row.findViewById<TextView>(R.id.meta).text = partMeta(item, part)
             row.findViewById<ImageView>(R.id.icon).setImageResource(
-                if (part.present) R.drawable.ic_play else R.drawable.ic_download
+                if (part.present || streamPartAvailable(item, part)) {
+                    R.drawable.ic_play
+                } else {
+                    R.drawable.ic_download
+                }
             )
             val progress = row.findViewById<ProgressBar>(R.id.progress)
             val showProgress = !part.present && part.size > 0L
@@ -1023,12 +1091,13 @@ class TorrentsFragment : Fragment() {
         list.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
         renderSelectList()
 
+        selectScroll.scrollTo(0, 0)
         selectScroll.maxHeight = (resources.displayMetrics.heightPixels * 0.32f).toInt()
         selectSheet.visibility = View.VISIBLE
         selectSheet.post {
             if (selectSheet.visibility != View.VISIBLE) return@post
             val target = selectList.getChildAt(0) ?: selectStart
-            if (!target.requestFocus()) selectStart.requestFocus()
+            if (!target.requestFocusFromTouch()) selectStart.requestFocusFromTouch()
         }
     }
 
@@ -1060,7 +1129,7 @@ class TorrentsFragment : Fragment() {
         }
 
         rows.forEachIndexed { index, row ->
-            row.nextFocusUpId = if (index > 0) rows[index - 1].id else selectStart.id
+            row.nextFocusUpId = if (index > 0) rows[index - 1].id else selectClose.id
             row.nextFocusDownId = if (index < rows.lastIndex) rows[index + 1].id else selectAll.id
             row.nextFocusLeftId = row.id
             row.nextFocusRightId = row.id
@@ -1080,7 +1149,7 @@ class TorrentsFragment : Fragment() {
         selectStart.nextFocusLeftId = selectClose.id
         selectStart.nextFocusRightId = selectClose.id
         selectClose.nextFocusUpId = selectNone.id
-        selectClose.nextFocusDownId = selectClose.id
+        selectClose.nextFocusDownId = rows.firstOrNull()?.id ?: selectClose.id
         selectClose.nextFocusLeftId = selectStart.id
         selectClose.nextFocusRightId = selectStart.id
 
@@ -1155,7 +1224,7 @@ class TorrentsFragment : Fragment() {
                     sheet.visibility != View.VISIBLE
                 ) {
                     val target = list.findViewWithTag<View>(key) ?: list.getChildAt(0)
-                    target?.requestFocus()
+                    target?.requestFocusFromTouch()
                 }
             }
         }
@@ -1174,7 +1243,7 @@ class TorrentsFragment : Fragment() {
                     sheet.visibility != View.VISIBLE
                 ) {
                     val target = list.findViewWithTag<View>(key) ?: list.getChildAt(0)
-                    target?.requestFocus()
+                    target?.requestFocusFromTouch()
                 }
             }
         }
@@ -1182,6 +1251,38 @@ class TorrentsFragment : Fragment() {
             pendingRender = false
             renderLibrary(items, force = true)
         }
+    }
+
+    private fun streamPartAvailable(item: DownloadItem, part: TorrentDownloads.Part): Boolean {
+        if (!TorrentStream.ENABLED || !streamSupported) return false
+        if (item.hash == null || part.index < 0 || part.present) return false
+        return when (item.state) {
+            DownloadState.ERROR,
+            DownloadState.DETACHED,
+            DownloadState.FILE_ONLY,
+            DownloadState.READY -> false
+            else -> true
+        }
+    }
+
+    private fun streamPart(item: DownloadItem, part: TorrentDownloads.Part) {
+        if (!streamPartAvailable(item, part)) {
+            toast(R.string.torrents_stream_unavailable)
+            return
+        }
+        val hash = item.hash ?: return
+        val url = TorrentStream.url(streamBaseUrl, streamPin, hash, part.index)
+        if (url == null) {
+            toast(R.string.torrents_stream_unavailable)
+            return
+        }
+        val title = if (item.parts.size == 1) item.title else part.title
+        startActivity(
+            Intent(requireContext(), PlayerActivity::class.java)
+                .putExtra(PlayerActivity.EXTRA_URL, url)
+                .putExtra(PlayerActivity.EXTRA_TITLE, title)
+                .putExtra(PlayerActivity.EXTRA_KEY, TorrentStream.key(hash, part.index))
+        )
     }
 
     private fun playPart(item: DownloadItem, part: TorrentDownloads.Part) {
@@ -1360,11 +1461,16 @@ class TorrentsFragment : Fragment() {
 
     private fun renderOff() {
         pluginState.text = ""
+        running = false
+        streamSupported = false
+        streamBaseUrl = ""
+        streamPin = ""
         setText(modeState, getString(R.string.torrents_mode_off))
         toggle.text = getString(R.string.torrents_enable)
         toggle.isEnabled = true
         setText(webUrl, "")
         setText(pin, "")
+        QrCode.show(qr, "")
         setText(warning, "")
         setText(error, "")
         permission.visibility = View.GONE
@@ -1373,6 +1479,9 @@ class TorrentsFragment : Fragment() {
 
     private fun renderMissing() {
         running = false
+        streamSupported = false
+        streamBaseUrl = ""
+        streamPin = ""
         pluginState.text = getString(R.string.torrents_plugin_missing)
         setText(modeState, "")
         toggle.text = getString(R.string.torrents_enable)
@@ -1380,11 +1489,18 @@ class TorrentsFragment : Fragment() {
         permission.visibility = View.GONE
         setText(webUrl, "")
         setText(pin, "")
+        QrCode.show(qr, "")
         setText(savePath, "")
         setText(warning, "")
         setText(error, "")
         records = emptyList()
         fileCache.clear()
+    }
+
+    private fun localUrlFrom(webUrl: String): String {
+        if (webUrl.isBlank()) return ""
+        val port = runCatching { Uri.parse(webUrl).port }.getOrDefault(-1)
+        return if (port > 0) "http://127.0.0.1:$port" else ""
     }
 
     private fun rate(bytes: Long): String {

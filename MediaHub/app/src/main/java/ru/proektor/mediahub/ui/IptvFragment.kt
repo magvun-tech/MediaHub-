@@ -100,6 +100,7 @@ class IptvFragment : Fragment() {
             if (selectedCategory != category) {
                 cancelCheck()
                 selectedCategory = category
+                saveSelection()
                 categoryAdapter.select(category)
                 render()
             }
@@ -116,6 +117,8 @@ class IptvFragment : Fragment() {
 
         allChannels = prefs.loadChannels()
         favorites = prefs.favorites()
+        selectedSourceId = prefs.lastIptvSource
+        selectedCategory = prefs.lastIptvCategory.ifBlank { ALL }
         setupSources()
         rebuildCategories()
         render()
@@ -137,6 +140,7 @@ class IptvFragment : Fragment() {
     }
 
     override fun onStop() {
+        saveSelection()
         cancelCheck()
         super.onStop()
     }
@@ -175,11 +179,17 @@ class IptvFragment : Fragment() {
         cancelCheck()
         selectedSourceId = sourceId
         selectedCategory = ALL
+        saveSelection()
         val selected = sources.firstOrNull { it.id == sourceId } ?: sources.first()
         sourceAdapter.select(selected)
         rebuildCategories()
         render()
         categoryChips.scrollToPosition(0)
+    }
+
+    private fun saveSelection() {
+        prefs.lastIptvSource = selectedSourceId
+        prefs.lastIptvCategory = selectedCategory
     }
 
     private fun scopedChannels(): List<Channel> =

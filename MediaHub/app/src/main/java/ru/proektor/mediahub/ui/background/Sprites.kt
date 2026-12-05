@@ -28,7 +28,7 @@ internal class PixelSprite private constructor(private val bitmap: Bitmap) {
                 row.forEachIndexed { x, ch ->
                     val color = colors[ch]
                     if (color != null) {
-                        pixels[y * width + x] = color
+                        pixels[y * width + x] = color or 0xFF000000.toInt()
                     }
                 }
             }

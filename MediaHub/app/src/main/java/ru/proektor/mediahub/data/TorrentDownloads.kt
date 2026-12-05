@@ -16,7 +16,8 @@ object TorrentDownloads {
         val duration: Long,
         val present: Boolean,
         val done: Long = 0L,
-        val progress: Double = 0.0
+        val progress: Double = 0.0,
+        val index: Int = -1
     )
 
     data class DiskEntry(
@@ -245,7 +246,8 @@ object TorrentDownloads {
                     duration = duration,
                     present = present,
                     done = fileDone,
-                    progress = fileProgress
+                    progress = fileProgress,
+                    index = file.index
                 )
             })
 
@@ -364,7 +366,7 @@ object TorrentDownloads {
         }
         if (record.state.startsWith("checking")) return State.CHECKING
         if (record.state == "downloading_metadata") return State.METADATA
-        if (record.state == "downloading") return State.DOWNLOADING
+        if (record.state == "downloading" && !record.paused) return State.DOWNLOADING
         if (record.paused || record.state == "paused") return State.PAUSED
         if (record.progress > 0.0) return State.DOWNLOADING
         if (record.metadata) return State.WAITING

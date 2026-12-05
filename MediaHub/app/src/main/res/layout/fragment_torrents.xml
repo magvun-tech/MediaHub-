@@ -119,6 +119,15 @@
                         android:textSize="12sp" />
                 </LinearLayout>
 
+                <ImageView
+                    android:id="@+id/qrCode"
+                    android:layout_width="120dp"
+                    android:layout_height="120dp"
+                    android:layout_marginStart="12dp"
+                    android:importantForAccessibility="no"
+                    android:scaleType="fitCenter"
+                    android:visibility="gone" />
+
             </LinearLayout>
 
             <LinearLayout
@@ -298,7 +307,8 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
-                android:clipToPadding="false">
+                android:clipToPadding="false"
+                android:focusable="false">
 
                 <LinearLayout
                     android:id="@+id/groupList"

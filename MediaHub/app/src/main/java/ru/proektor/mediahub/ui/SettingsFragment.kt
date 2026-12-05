@@ -19,11 +19,13 @@ import ru.proektor.mediahub.BuildConfig
 import ru.proektor.mediahub.MainActivity
 import ru.proektor.mediahub.PlayerActivity
 import ru.proektor.mediahub.R
+import ru.proektor.mediahub.data.BackgroundStyle
 import ru.proektor.mediahub.data.BackgroundTheme
 import ru.proektor.mediahub.data.BeachActivity
 import ru.proektor.mediahub.data.Playlist
 import ru.proektor.mediahub.data.PlaylistLoader
 import ru.proektor.mediahub.data.Prefs
+import ru.proektor.mediahub.data.RecommendedPlaylists
 import ru.proektor.mediahub.util.HomeNav
 
 class SettingsFragment : Fragment() {
@@ -79,7 +81,7 @@ class SettingsFragment : Fragment() {
         torrentPanel = TorrentModePanel(this, view) {
             (activity as? MainActivity)?.openTab(MainActivity.TAB_TORRENTS)
         }
-        selectCategory(SettingsCategory.GENERAL)
+        selectCategory(restoreCategory())
 
         val backCallback = object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -127,8 +129,13 @@ class SettingsFragment : Fragment() {
         renderPlaylists()
     }
 
+    private fun restoreCategory(): SettingsCategory =
+        SettingsCategory.values().firstOrNull { it.name == prefs.lastSettingsSection }
+            ?: SettingsCategory.GENERAL
+
     private fun selectCategory(category: SettingsCategory) {
         selectedCategory = category
+        prefs.lastSettingsSection = category.name
         settingsBackCallback?.isEnabled = true
         categories.forEach { (item, chip) ->
             chip.isSelected = item == category
@@ -196,7 +203,7 @@ class SettingsFragment : Fragment() {
 
     private fun addRecommended() {
         val knownUrls = playlists.map { it.url }.toSet()
-        val added = RECOMMENDED.filterNot { it.url in knownUrls }
+        val added = RecommendedPlaylists.items.filterNot { it.url in knownUrls }
         if (added.isEmpty()) {
             Toast.makeText(
                 requireContext(),
@@ -375,6 +382,19 @@ class SettingsFragment : Fragment() {
             updateAnimation(animation)
         }
 
+        val styleChips = mapOf(
+            BackgroundStyle.BEACH to root.findViewById<TextView>(R.id.styleBeach),
+            BackgroundStyle.QUIDDITCH to root.findViewById<TextView>(R.id.styleQuidditch)
+        )
+        styleChips.forEach { (style, chip) ->
+            chip.isSelected = prefs.backgroundStyle == style
+            chip.setOnClickListener {
+                prefs.backgroundStyle = style
+                styleChips.forEach { (value, view) -> view.isSelected = value == style }
+                updateBackgroundCaption(root)
+            }
+        }
+
         val dimChips = mapOf(
             0 to root.findViewById<TextView>(R.id.dimSoft),
             1 to root.findViewById<TextView>(R.id.dimMedium),
@@ -399,15 +419,18 @@ class SettingsFragment : Fragment() {
     }
 
     private fun updateBackgroundCaption(root: View) {
-        val text = if (!prefs.backgroundEnabled) {
-            getString(R.string.background_caption_default)
-        } else {
-            val moment = AppTheme.momentForNow()
-            getString(
-                R.string.background_caption,
-                getString(backgroundTimeName(moment.scene)),
-                getString(backgroundActivityName(moment.activity))
-            )
+        val text = when {
+            !prefs.backgroundEnabled -> getString(R.string.background_caption_default)
+            prefs.backgroundStyle == BackgroundStyle.QUIDDITCH ->
+                getString(R.string.background_caption_quidditch)
+            else -> {
+                val moment = AppTheme.momentForNow()
+                getString(
+                    R.string.background_caption,
+                    getString(backgroundTimeName(moment.scene)),
+                    getString(backgroundActivityName(moment.activity))
+                )
+            }
         }
         root.findViewById<TextView>(R.id.themeCaption).text = text
     }
@@ -448,6 +471,10 @@ class SettingsFragment : Fragment() {
         view?.findViewById<Button>(R.id.autostart)?.let { updateAutostart(it) }
         view?.let { root ->
             root.findViewById<Button>(R.id.backgroundToggle)?.let { updateBackgroundToggle(it) }
+            root.findViewById<TextView>(R.id.styleBeach)?.isSelected =
+                prefs.backgroundStyle == BackgroundStyle.BEACH
+            root.findViewById<TextView>(R.id.styleQuidditch)?.isSelected =
+                prefs.backgroundStyle == BackgroundStyle.QUIDDITCH
             updateBackgroundCaption(root)
         }
     }
@@ -461,29 +488,6 @@ class SettingsFragment : Fragment() {
 
     companion object {
         private const val TEST_STREAM = "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8"
-
-        private val RECOMMENDED = listOf(
-            Playlist(
-                "recommended:movies",
-                "Кино",
-                "https://iptv-org.github.io/iptv/categories/movies.m3u"
-            ),
-            Playlist(
-                "recommended:outdoor",
-                "Природа",
-                "https://iptv-org.github.io/iptv/categories/outdoor.m3u"
-            ),
-            Playlist(
-                "recommended:relax",
-                "Спокойное",
-                "https://iptv-org.github.io/iptv/categories/relax.m3u"
-            ),
-            Playlist(
-                "recommended:ru",
-                "Русские",
-                "https://iptv-org.github.io/iptv/countries/ru.m3u"
-            )
-        )
     }
 }
 

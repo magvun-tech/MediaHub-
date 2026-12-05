@@ -2,7 +2,7 @@ package ru.proektor.torrentplugin.api
 
 object TorrentPluginContract {
 
-    const val API_VERSION = 3
+    const val API_VERSION = 4
 
     const val ACTION_PLUGIN = "ru.proektor.mediahub.plugin.TORRENT"
     const val ACTION_START = "ru.proektor.mediahub.plugin.TORRENT_START"

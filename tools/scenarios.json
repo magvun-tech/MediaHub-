@@ -66,5 +66,15 @@
       { "tab": "home" },
       { "shot": "reset" }
     ]
+  },
+  "restore": {
+    "description": "Возврат после перезапуска: вкладка Настройки и раздел Фон",
+    "steps": [
+      { "tab": "settings" },
+      { "click": { "id": "ru.proektor.mediahub:id/catBackground" } },
+      { "launch": true },
+      { "assert": { "id": "ru.proektor.mediahub:id/tabSettings", "selected": true } },
+      { "assert": { "id": "ru.proektor.mediahub:id/catBackground", "selected": true } }
+    ]
   }
 }

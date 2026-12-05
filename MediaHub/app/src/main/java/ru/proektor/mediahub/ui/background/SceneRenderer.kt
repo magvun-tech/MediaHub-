@@ -6,6 +6,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import ru.proektor.mediahub.data.BackgroundTheme
 import ru.proektor.mediahub.data.BeachActivity
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -16,6 +17,9 @@ internal class SceneRenderer(
     companion object {
         const val W = 384
         const val H = 216
+        const val MOON_X = 306
+        const val MOON_Y = 58
+        const val MOON_R = 12
         private const val HORIZON = 116
         private const val STAR_COUNT = 120
     }
@@ -39,52 +43,96 @@ internal class SceneRenderer(
         isDither = false
     }
 
+    private val blendPaint = Paint().apply {
+        isFilterBitmap = false
+        isAntiAlias = false
+        isDither = false
+    }
+
+    private val cloudPaint = Paint().apply {
+        isFilterBitmap = false
+        isAntiAlias = false
+        isDither = false
+    }
+
     private val path = Path()
     private val couple = DandyCoupleRenderer()
     private val eggs = EasterEggDirector()
     private val eggArt = EasterEggRenderer()
     private val nightEggs = NightEventDirector()
     private val nightArt = NightEventRenderer()
+    private val constellations = ConstellationDirector()
+    private val constellationArt = ConstellationRenderer()
     private var theme: BackgroundTheme = BackgroundTheme.DARK
     private var colors: SceneColors = SceneColors.of(BackgroundTheme.DANDY_DAY)
-    private var base: Bitmap? = null
+    private var light = SceneLight(
+        BackgroundTheme.DARK,
+        BackgroundTheme.DARK,
+        0f
+    )
+    private var baseFrom: Bitmap? = null
+    private var baseTo: Bitmap? = null
+    private var blend = 0f
+    private var baseFromTheme = BackgroundTheme.DARK
+    private var baseToTheme = BackgroundTheme.DARK
     private var sprites: SceneSprites? = null
     private var clouds: List<Cloud> = emptyList()
+    private var palms: BooleanArray? = null
+    private var moonStep = -1
     private val stars = IntArray(STAR_COUNT * 3)
 
     init {
         buildStars()
     }
 
+    fun setLight(next: SceneLight) {
+        light = next
+    }
+
     fun prepare(theme: BackgroundTheme) {
         eggs.prepare(theme)
         nightEggs.prepare(theme)
+        constellations.prepare(theme)
         if (theme == BackgroundTheme.DARK) {
             this.theme = theme
-            base = null
+            baseFrom = null
+            baseTo = null
             sprites = null
             clouds = emptyList()
             return
         }
-        if (theme == this.theme && base != null) return
+
+        val from = if (light.from == BackgroundTheme.DARK) theme else light.from
+        val to = if (light.to == BackgroundTheme.DARK) theme else light.to
+        blend = if (from == to) 0f else light.amount.coerceIn(0f, 1f)
+
+        val phase = MoonPhase.fraction(System.currentTimeMillis())
+        val step = MoonPhase.step(phase)
+        if (theme == this.theme && baseFrom != null &&
+            from == baseFromTheme && to == baseToTheme && step == moonStep
+        ) {
+            return
+        }
 
         this.theme = theme
+        moonStep = step
+        baseFromTheme = from
+        baseToTheme = to
         colors = SceneColors.of(theme)
 
-        base = backdrop.bitmap(theme)
+        val fromBitmap = backdrop.bitmap(from, phase)
+        baseFrom = fromBitmap
+        baseTo = if (to == from) fromBitmap else backdrop.bitmap(to, phase)
+        palms = backdrop.palmsMask()
 
         val bank = SceneSprites(colors)
         sprites = bank
-        clouds = if (theme == BackgroundTheme.DANDY_NIGHT) {
-            emptyList()
-        } else {
-            listOf(
-                Cloud(bank.cloudHuge, 24, 18, 1.7f),
-                Cloud(bank.cloudSmall, 150, 48, 4.2f),
-                Cloud(bank.cloudBig, 250, 66, 1.5f),
-                Cloud(bank.cloudHuge, 300, 38, 2.2f)
-            )
-        }
+        clouds = listOf(
+            Cloud(bank.cloudHuge, 24, 18, 1.7f),
+            Cloud(bank.cloudSmall, 150, 48, 4.2f),
+            Cloud(bank.cloudBig, 250, 66, 1.5f),
+            Cloud(bank.cloudHuge, 300, 38, 2.2f)
+        )
     }
 
     fun render(
@@ -97,45 +145,56 @@ internal class SceneRenderer(
     ) {
         prepare(theme)
         if (theme == BackgroundTheme.DARK) return
-        val bitmap = base ?: return
+        val bitmap = baseFrom ?: return
         canvas.drawBitmap(bitmap, 0f, 0f, bitmapPaint)
+        val target = baseTo
+        if (target != null && target !== bitmap && blend > 0f) {
+            blendPaint.alpha = (blend * 255f).toInt().coerceIn(0, 255)
+            canvas.drawBitmap(target, 0f, 0f, blendPaint)
+        }
 
         val bank = sprites ?: return
         val time = timeMs / 1000f
+        val nightWeight = light.nightWeight()
         val isNight = theme == BackgroundTheme.DANDY_NIGHT
         val egg = if (allowEggs && !isNight) eggs.frame(clockMs, activity) else null
         val night = if (allowEggs && isNight) nightEggs.frame(clockMs, activity) else null
+        val constellation = if (allowEggs && isNight) constellations.frame(clockMs, activity) else null
 
-        if (!isNight) drawClouds(canvas, time)
-        eggArt.draw(canvas, egg, EggLayer.SKY, colors)
+        if (nightWeight < 1f) drawClouds(canvas, time, 1f - nightWeight)
+        eggArt.draw(canvas, egg, EggLayer.SKY, colors, bank)
         drawBirds(canvas, bank, time)
+        if (nightWeight > 0f) drawStars(canvas, time, nightWeight)
         if (isNight) {
-            drawStars(canvas, time)
+            constellationArt.draw(canvas, constellation, colors, nightWeight)
             nightArt.draw(canvas, night, EggLayer.SKY, colors)
         }
         drawSeaShimmer(canvas, timeMs, time)
-        eggArt.draw(canvas, egg, EggLayer.SEA, colors)
+        if (nightWeight > 0f) drawMoonSparkles(canvas, timeMs, time, nightWeight)
+        eggArt.draw(canvas, egg, EggLayer.SEA, colors, bank)
         nightArt.draw(canvas, night, EggLayer.SEA, colors)
         if (!isNight) drawBoat(canvas, bank, time)
-        eggArt.draw(canvas, egg, EggLayer.BACK, colors)
+        eggArt.draw(canvas, egg, EggLayer.BACK, colors, bank)
         nightArt.draw(canvas, night, EggLayer.BACK, colors)
 
-        if (isNight) {
-            drawTent(canvas, 118, 195)
+        if (nightWeight > 0f) {
+            drawTent(canvas, 118, DandyCoupleRenderer.GROUND, nightWeight)
         }
         couple.draw(canvas, activity, time, colors, bank)
 
-        eggArt.draw(canvas, egg, EggLayer.FRONT, colors)
+        eggArt.draw(canvas, egg, EggLayer.FRONT, colors, bank)
         nightArt.draw(canvas, night, EggLayer.FRONT, colors)
-        if (isNight) drawFireflies(canvas, time)
+        if (nightWeight > 0f) drawFireflies(canvas, time, nightWeight)
     }
 
-    private fun drawClouds(canvas: Canvas, time: Float) {
+    private fun drawClouds(canvas: Canvas, time: Float, alpha: Float) {
+        if (alpha <= 0f) return
+        cloudPaint.alpha = (alpha * 255f).toInt().coerceIn(0, 255)
         clouds.forEach { cloud ->
             val span = (W + cloud.sprite.width).toFloat()
             val x = ((cloud.startX + time * cloud.speed) % span) - cloud.sprite.width
             if (x < W) {
-                cloud.sprite.draw(canvas, x.toInt(), cloud.y)
+                cloud.sprite.draw(canvas, x.toInt(), cloud.y, cloudPaint)
             }
         }
     }
@@ -179,7 +238,7 @@ internal class SceneRenderer(
             val shift = ((travelled + index * 11L) % spacing).toInt()
             var x = shift - spacing
             while (x < W) {
-                rect(canvas, x, y, length, 1, color)
+                drawWaterDash(canvas, x, y, length, color)
                 x += spacing
             }
         }
@@ -193,57 +252,98 @@ internal class SceneRenderer(
         }
     }
 
-    private fun drawStars(canvas: Canvas, time: Float) {
+    private fun drawWaterDash(canvas: Canvas, x: Int, y: Int, length: Int, color: Int) {
+        val mask = palms
+        if (mask == null) {
+            rect(canvas, x, y, length, 1, color)
+            return
+        }
+        for (i in 0 until length) {
+            val px = x + i
+            if (px < 0 || px >= W || mask[y * W + px]) continue
+            rect(canvas, px, y, 1, 1, color)
+        }
+    }
+
+    private fun drawMoonSparkles(canvas: Canvas, timeMs: Long, time: Float, weight: Float) {
+        val cx = MOON_X
+        val alpha = (weight * 255f).toInt().coerceIn(0, 255)
+        for (i in 0 until 8) {
+            val y = 122 + (i * 5) % 40
+            if ((timeMs / 220L + i) % 4L != 0L) continue
+            val drift = sin(time * 1.3f + i * 1.9f) * (1.5f + i * 0.4f)
+            val width = if (i % 3 == 0) 3 else 2
+            drawWaterDash(canvas, cx + drift.toInt(), y, width, alphaColor(colors.star, alpha))
+        }
+    }
+
+    private fun drawStars(canvas: Canvas, time: Float, alpha: Float) {
+        if (alpha <= 0f) return
+        val strength = (alpha * 255f).toInt().coerceIn(0, 255)
         val phase = ((time * 1000f).toLong() / 700L % 3L).toInt()
         for (i in 0 until STAR_COUNT) {
             val group = stars[i * 3 + 2]
             if (group != 0 && group != phase + 1) continue
             val color = if (group == 0 && i % 3 != 0) colors.starDim else colors.star
             val size = if (group == 0 && i % 7 != 0) 1 else 2
-            px(canvas, stars[i * 3], stars[i * 3 + 1], color, size, 1)
+            px(canvas, stars[i * 3], stars[i * 3 + 1], alphaColor(color, strength), size, 1)
         }
     }
 
-    private fun drawFireflies(canvas: Canvas, time: Float) {
+    private fun drawFireflies(canvas: Canvas, time: Float, weight: Float) {
+        val alpha = (weight * 255f).toInt().coerceIn(0, 255)
         for (i in 0 until 6) {
             val baseX = 140 + (i * 41) % 150
             val baseY = 168 + (i * 17) % 32
             val x = baseX + (sin(time * 0.6f + i) * 7f).toInt()
             val y = baseY + (cos(time * 0.45f + i * 1.7f) * 4f).toInt()
             if (((time * 2f).toInt() + i) % 4 != 0) {
-                px(canvas, x, y, colors.fireHot, if (i % 2 == 0) 2 else 1, 1)
+                px(canvas, x, y, alphaColor(colors.fireHot, alpha), if (i % 2 == 0) 2 else 1, 1)
             }
         }
     }
 
-    private fun drawTent(canvas: Canvas, x: Int, y: Int) {
+    private fun drawTent(canvas: Canvas, x: Int, baseY: Int, weight: Float) {
+        val alpha = (weight * 255f).toInt().coerceIn(0, 255)
         path.reset()
-        path.moveTo(x.toFloat(), (y + 18).toFloat())
-        path.lineTo((x + 14).toFloat(), y.toFloat())
-        path.lineTo((x + 28).toFloat(), (y + 18).toFloat())
+        path.moveTo(x.toFloat(), baseY.toFloat())
+        path.lineTo((x + 14).toFloat(), (baseY - 18).toFloat())
+        path.lineTo((x + 28).toFloat(), baseY.toFloat())
         path.close()
-        fill.color = colors.silhouette
+        fill.color = alphaColor(colors.silhouette, alpha)
         canvas.drawPath(path, fill)
 
         path.reset()
-        path.moveTo((x + 10).toFloat(), (y + 18).toFloat())
-        path.lineTo((x + 14).toFloat(), (y + 8).toFloat())
-        path.lineTo((x + 18).toFloat(), (y + 18).toFloat())
+        path.moveTo((x + 10).toFloat(), baseY.toFloat())
+        path.lineTo((x + 14).toFloat(), (baseY - 10).toFloat())
+        path.lineTo((x + 18).toFloat(), baseY.toFloat())
         path.close()
-        fill.color = colors.sandDark
+        fill.color = alphaColor(colors.sandDark, alpha)
         canvas.drawPath(path, fill)
     }
 
     private fun buildStars() {
         var seed = 0x51ED
         for (i in 0 until STAR_COUNT) {
-            seed = seed * 1664525 + 1013904223
-            stars[i * 3] = 8 + ((seed ushr 8) % (W - 16))
-            seed = seed * 1664525 + 1013904223
-            stars[i * 3 + 1] = 8 + ((seed ushr 8) % (HORIZON - 28))
+            var x: Int
+            var y: Int
+            do {
+                seed = seed * 1664525 + 1013904223
+                x = 8 + ((seed ushr 8) % (W - 16))
+                seed = seed * 1664525 + 1013904223
+                y = 8 + ((seed ushr 8) % (HORIZON - 28))
+            } while (nearMoon(x, y))
+            stars[i * 3] = x
+            stars[i * 3 + 1] = y
             stars[i * 3 + 2] = i and 3
         }
     }
+
+    private fun nearMoon(x: Int, y: Int): Boolean =
+        abs(x - MOON_X) <= MOON_R + 6 && abs(y - MOON_Y) <= MOON_R + 6
+
+    private fun alphaColor(color: Int, alpha: Int): Int =
+        (color and 0x00FFFFFF) or ((alpha.coerceIn(0, 255)) shl 24)
 
     private fun px(canvas: Canvas, x: Int, y: Int, color: Int, width: Int = 1, height: Int = 1) {
         rect(canvas, x, y, width, height, color)

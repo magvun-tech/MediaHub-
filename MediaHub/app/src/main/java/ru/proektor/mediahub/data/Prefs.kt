@@ -11,6 +11,7 @@ class Prefs(context: Context) {
 
     init {
         migratePlaylists()
+        dropRetiredPlaylists()
         migrateBackground()
     }
 
@@ -67,6 +68,18 @@ class Prefs(context: Context) {
         get() = sp.getInt(KEY_LAST_TAB, 0)
         set(value) = sp.edit().putInt(KEY_LAST_TAB, value).apply()
 
+    var lastIptvSource: String
+        get() = sp.getString(KEY_LAST_IPTV_SOURCE, "").orEmpty()
+        set(value) = sp.edit().putString(KEY_LAST_IPTV_SOURCE, value).apply()
+
+    var lastIptvCategory: String
+        get() = sp.getString(KEY_LAST_IPTV_CATEGORY, "").orEmpty()
+        set(value) = sp.edit().putString(KEY_LAST_IPTV_CATEGORY, value).apply()
+
+    var lastSettingsSection: String
+        get() = sp.getString(KEY_LAST_SETTINGS_SECTION, "").orEmpty()
+        set(value) = sp.edit().putString(KEY_LAST_SETTINGS_SECTION, value).apply()
+
     var backgroundEnabled: Boolean
         get() = sp.getBoolean(KEY_BACKGROUND_ENABLED, true)
         set(value) = sp.edit().putBoolean(KEY_BACKGROUND_ENABLED, value).apply()
@@ -78,6 +91,10 @@ class Prefs(context: Context) {
     var backgroundAnimated: Boolean
         get() = sp.getBoolean(KEY_BACKGROUND_ANIMATED, true)
         set(value) = sp.edit().putBoolean(KEY_BACKGROUND_ANIMATED, value).apply()
+
+    var backgroundStyle: BackgroundStyle
+        get() = BackgroundStyle.fromId(sp.getString(KEY_BACKGROUND_STYLE, null))
+        set(value) = sp.edit().putString(KEY_BACKGROUND_STYLE, value.id).apply()
 
     fun registerListener(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
         sp.registerOnSharedPreferenceChangeListener(listener)
@@ -146,19 +163,27 @@ class Prefs(context: Context) {
         return groups.ifEmpty { listOf(group.ifBlank { "Каналы" }) }
     }
 
-    fun removePlaylist(id: String) {
-        val removedIds = loadChannels()
-            .filter { it.playlistId == id }
+    fun removePlaylist(id: String) = removePlaylists(setOf(id))
+
+    private fun removePlaylists(ids: Set<String>) {
+        val channels = loadChannels()
+        val removedChannelIds = channels
+            .filter { it.playlistId in ids }
             .map { it.id }
             .toSet()
 
-        playlists = playlists.filterNot { it.id == id }
-        saveChannels(loadChannels().filterNot { it.playlistId == id })
+        playlists = playlists.filterNot { it.id in ids }
+        saveChannels(channels.filterNot { it.playlistId in ids })
 
-        if (removedIds.isNotEmpty()) {
-            sp.edit().putStringSet("favorites", favorites() - removedIds).apply()
-            saveResumeItems(resumeItems().filterNot { it.key in removedIds })
+        if (removedChannelIds.isNotEmpty()) {
+            sp.edit().putStringSet("favorites", favorites() - removedChannelIds).apply()
+            saveResumeItems(resumeItems().filterNot { it.key in removedChannelIds })
         }
+    }
+
+    private fun dropRetiredPlaylists() {
+        val retired = playlists.map { it.id }.filter { it in RecommendedPlaylists.retiredIds }.toSet()
+        if (retired.isNotEmpty()) removePlaylists(retired)
     }
 
     fun hideAdultPlaylist(id: String) {
@@ -408,8 +433,12 @@ class Prefs(context: Context) {
         const val KEY_BACKGROUND_ENABLED = "background_enabled"
         const val KEY_BACKGROUND_DIM = "background_dim"
         const val KEY_BACKGROUND_ANIMATED = "background_animated"
+        const val KEY_BACKGROUND_STYLE = "background_style"
         private const val KEY_LEGACY_BACKGROUND_THEME = "background_theme"
         private const val KEY_LAST_TAB = "last_tab"
+        private const val KEY_LAST_IPTV_SOURCE = "last_iptv_source"
+        private const val KEY_LAST_IPTV_CATEGORY = "last_iptv_category"
+        private const val KEY_LAST_SETTINGS_SECTION = "last_settings_section"
         private const val KEY_PLAYLISTS = "playlists"
         private const val KEY_LEGACY_PLAYLIST_URL = "playlist_url"
         private const val KEY_PLAYLIST_DRAFT = "playlist_draft"

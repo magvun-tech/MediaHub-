@@ -8,6 +8,7 @@
 .\tools\mediahub.cmd deploy -Json
 .\tools\mediahub.cmd deploy -Smoke -Json
 .\tools\mediahub.cmd smoke -Json
+.\tools\mediahub.cmd torrent status -Json
 .\tools\mediahub.cmd status -Json
 ```
 
@@ -15,7 +16,9 @@
 
 - Всегда добавляй `-Json`: на stdout будет только компактный JSON. Поле `log` появляется при ошибке или с `-Full`.
 - `deploy` сам собирает APK, подключается к проектору, устанавливает, запускает и проверяет краш по logcat.
-- `deploy -Smoke` дополнительно прогоняет UI-smoke: главная, пауза по OK, фокус полосы прогресса, отсутствие ±15, перемотка вправо и возврат назад.
+- `deploy -Smoke` дополнительно прогоняет UI-smoke: главная, пауза по OK, фокус полосы прогресса, отсутствие ±15, перемотка вправо и возврат назад; анимация фона на время проверки выключается и возвращается.
+- Торрент-плагин: `torrent status|start|stop|add|add-file|pause|resume|retry|delete-files|files` с `-Json`; PIN и порт CLI находит сам через `adb forward`, raw `adb`/`run-as`/`toybox nc` для этого не нужны.
+- `ui -Json` при ошибке `uiautomator` сам переходит на layout-дамп; `-Interactive` по-прежнему только ID и координаты.
 - `smoke` запускается отдельно на уже установленном приложении.
 - Smoke покрывает только частый сценарий «главная + плеер». Тестов на настройки, IPTV, Файлы, Приложения и Торренты нет — для точечных проверок используй `run`, `tab`, `ui`, `assert`, `click` и `keys`.
 - Для повторяющихся действий используй `run <сценарий>`: `run settings-dim-medium -Json`, `run torrents -Json`, `run home -Json`. Список сценариев: `run -Json`.

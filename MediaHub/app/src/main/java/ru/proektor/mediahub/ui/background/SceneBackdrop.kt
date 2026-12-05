@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import ru.proektor.mediahub.data.BackgroundTheme
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -17,6 +18,11 @@ internal class SceneBackdrop {
         const val HORIZON = 116
         const val SEA_BOTTOM = 164
         const val PI_F = 3.1415927f
+        const val MOON_BODY = 0xFFFCE0A8.toInt()
+        const val MOON_CRATER = 0xFFAC7C00.toInt()
+        const val MOON_HIGHLIGHT = 0xFFF8F8F8.toInt()
+        const val MOON_GLOW = 0xFF9878F8.toInt()
+        const val MOON_SHADOW = 0xFF281060.toInt()
         val BAYER = intArrayOf(
             0, 8, 2, 10,
             12, 4, 14, 6,
@@ -39,15 +45,29 @@ internal class SceneBackdrop {
         isDither = false
     }
 
-    private val cache = object {
-        var theme: BackgroundTheme? = null
-        var bitmap: Bitmap? = null
+    private val cache = HashMap<BackgroundTheme, Bitmap>()
+    private var cachePhase = -1
+
+    private var palmMask: BooleanArray? = null
+
+    fun palmsMask(): BooleanArray {
+        palmMask?.let { return it }
+        val layer = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
+        drawPalms(Canvas(layer), SceneColors.of(BackgroundTheme.DANDY_DAY))
+        val pixels = IntArray(W * H)
+        layer.getPixels(pixels, 0, W, 0, 0, W, H)
+        val mask = BooleanArray(W * H) { (pixels[it] ushr 24) != 0 }
+        palmMask = mask
+        return mask
     }
 
-    fun bitmap(theme: BackgroundTheme): Bitmap {
-        if (theme == cache.theme) {
-            cache.bitmap?.let { return it }
+    fun bitmap(theme: BackgroundTheme, moonPhase: Float): Bitmap {
+        val phaseStep = MoonPhase.step(moonPhase)
+        if (phaseStep != cachePhase) {
+            cache.clear()
+            cachePhase = phaseStep
         }
+        cache[theme]?.let { return it }
 
         val scene = if (theme == BackgroundTheme.DANDY_DAWN ||
             theme == BackgroundTheme.DANDY_DAY ||
@@ -61,16 +81,23 @@ internal class SceneBackdrop {
         val colors = SceneColors.of(scene)
         val bitmap = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
-        drawSky(canvas, scene, colors)
+        drawSky(canvas, scene, colors, moonPhase)
         drawSea(canvas, colors)
+        if (scene == BackgroundTheme.DANDY_NIGHT) {
+            drawMoonPath(canvas, moonPhase)
+        }
         drawBeach(canvas, colors)
         drawPalms(canvas, colors)
-        cache.theme = theme
-        cache.bitmap = bitmap
+        cache[theme] = bitmap
         return bitmap
     }
 
-    private fun drawSky(canvas: Canvas, theme: BackgroundTheme, colors: SceneColors) {
+    private fun drawSky(
+        canvas: Canvas,
+        theme: BackgroundTheme,
+        colors: SceneColors,
+        moonPhase: Float
+    ) {
         if (theme == BackgroundTheme.DANDY_DAY) {
             rect(canvas, 0, 0, W, HORIZON, colors.skyTop)
             for (y in HORIZON - 2 until HORIZON) {
@@ -93,6 +120,87 @@ internal class SceneBackdrop {
         if (theme == BackgroundTheme.DANDY_SUNSET || theme == BackgroundTheme.DANDY_DAWN) {
             drawSunsetGlow(canvas, colors)
         }
+        if (theme == BackgroundTheme.DANDY_NIGHT) {
+            drawMoon(canvas, moonPhase)
+        }
+    }
+
+    private fun drawMoon(canvas: Canvas, phase: Float) {
+        val cx = SceneRenderer.MOON_X
+        val cy = SceneRenderer.MOON_Y
+        val radius = SceneRenderer.MOON_R
+        val halo = radius + 7
+        val k = cos(phase * 2f * PI_F)
+        val illuminated = (1f - k) * 0.5f
+        val waxing = phase < 0.5f
+        val glow = 0.15f + illuminated * 0.45f
+
+        for (dy in -halo..halo) {
+            for (dx in -halo..halo) {
+                val distance = sqrt((dx * dx + dy * dy).toFloat())
+                val threshold = BAYER[((dx + cx) and 3) * 4 + ((dy + cy) and 3)] / 16f
+                if (distance > radius) {
+                    val fall = 1f - (distance - radius) / (halo - radius)
+                    if (fall > 0f && threshold < fall * glow) {
+                        px(canvas, cx + dx, cy + dy, MOON_GLOW)
+                    }
+                    continue
+                }
+
+                val half = sqrt((radius * radius - dy * dy).toFloat())
+                val lit = if (waxing) dx >= k * half else dx <= -k * half
+                when {
+                    lit -> {
+                        if (distance > radius - 1.5f && threshold >= 0.6f) continue
+                        px(canvas, cx + dx, cy + dy, moonDetail(dx, dy))
+                    }
+                    threshold < 0.45f -> px(canvas, cx + dx, cy + dy, MOON_SHADOW)
+                }
+            }
+        }
+    }
+
+    private fun moonDetail(dx: Int, dy: Int): Int = when {
+        dx in -6..-5 && dy == -6 -> MOON_HIGHLIGHT
+        dx == -7 && dy == -5 -> MOON_HIGHLIGHT
+        dx in -5..-3 && dy in -3..-2 -> MOON_CRATER
+        dx in 2..3 && dy in 1..3 -> MOON_CRATER
+        dx in -2..-1 && dy == 5 -> MOON_CRATER
+        dx == 4 && dy == -4 -> MOON_CRATER
+        dx == -6 && dy == 1 -> MOON_CRATER
+        else -> MOON_BODY
+    }
+
+    private fun drawMoonPath(canvas: Canvas, phase: Float) {
+        val cx = SceneRenderer.MOON_X
+        val k = cos(phase * 2f * PI_F)
+        val strength = 0.25f + (1f - k) * 0.5f * 0.75f
+        val top = 118
+        val bottom = SEA_BOTTOM - 1
+
+        for (y in top..bottom) {
+            if (rowNoise(y) > strength) continue
+            val depth = (y - top).toFloat() / (bottom - top)
+            val spread = 2 + (depth * 11f).toInt()
+            val sway = (sin(y * 0.9f) * depth * 3f).toInt()
+            for (dx in -spread..spread) {
+                val fall = 1f - abs(dx).toFloat() / (spread + 1f)
+                val threshold = BAYER[((dx + y) and 3) * 4 + ((y + cx) and 3)] / 16f
+                if (fall <= threshold) continue
+                val color = when {
+                    abs(dx) <= 1 -> MOON_HIGHLIGHT
+                    abs(dx) <= 3 -> MOON_BODY
+                    else -> MOON_GLOW
+                }
+                px(canvas, cx + dx + sway, y, color)
+            }
+        }
+    }
+
+    private fun rowNoise(y: Int): Float {
+        var value = y * 1103515245 + 12345
+        value = value xor (value ushr 16)
+        return ((value ushr 8) and 0xFF) / 255f
     }
 
     private fun drawSunsetGlow(canvas: Canvas, colors: SceneColors) {

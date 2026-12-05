@@ -4,15 +4,46 @@ import android.content.res.Resources
 import ru.proektor.mediahub.R
 import ru.proektor.mediahub.data.BackgroundTheme
 import ru.proektor.mediahub.data.BeachActivity
+import ru.proektor.mediahub.ui.background.SceneLight
 import java.util.Calendar
 
 object AppTheme {
 
     private const val ACTION_ROTATION_MS = 10 * 60 * 1000L
+    private const val TRANSITION_MIN = 20
 
     data class Moment(val scene: BackgroundTheme, val activity: BeachActivity)
 
     private data class Slot(val scene: BackgroundTheme, val activities: List<BeachActivity>)
+
+    private data class Transition(
+        val startMinute: Int,
+        val from: BackgroundTheme,
+        val to: BackgroundTheme
+    )
+
+    private val TRANSITIONS = listOf(
+        Transition(4 * 60, BackgroundTheme.DANDY_NIGHT, BackgroundTheme.DANDY_DAWN),
+        Transition(6 * 60, BackgroundTheme.DANDY_DAWN, BackgroundTheme.DANDY_DAY),
+        Transition(18 * 60, BackgroundTheme.DANDY_DAY, BackgroundTheme.DANDY_SUNSET),
+        Transition(21 * 60, BackgroundTheme.DANDY_SUNSET, BackgroundTheme.DANDY_NIGHT)
+    )
+
+    fun lightForNow(): SceneLight = lightFor(System.currentTimeMillis())
+
+    fun lightFor(timeMs: Long): SceneLight {
+        val calendar = Calendar.getInstance().apply { timeInMillis = timeMs }
+        val minute = calendar.get(Calendar.HOUR_OF_DAY) * 60 + calendar.get(Calendar.MINUTE)
+        TRANSITIONS.forEach { transition ->
+            val delta = minute - transition.startMinute
+            if (delta in -TRANSITION_MIN..TRANSITION_MIN) {
+                val amount = (delta + TRANSITION_MIN).toFloat() / (TRANSITION_MIN * 2)
+                return SceneLight(transition.from, transition.to, amount)
+            }
+        }
+        val scene = momentFor(timeMs).scene
+        return SceneLight(scene, scene, 0f)
+    }
 
     fun momentForNow(): Moment = momentFor(System.currentTimeMillis())
 

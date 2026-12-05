@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Environment
-import android.os.StatFs
 import android.os.storage.StorageManager
 import android.os.storage.StorageVolume
 import androidx.core.content.ContextCompat
@@ -17,8 +16,8 @@ object TorrentStorage {
 
     data class Location(
         val directory: File,
-        val warning: String?,
-        val needsPermission: Boolean
+        val needsPermission: Boolean,
+        val removable: Boolean
     )
 
     fun hasPermission(context: Context): Boolean =
@@ -33,8 +32,8 @@ object TorrentStorage {
             fallback.mkdirs()
             return Location(
                 fallback,
-                null,
-                needsPermission = true
+                needsPermission = true,
+                removable = false
             )
         }
 
@@ -42,7 +41,11 @@ object TorrentStorage {
         volumes.forEach { root ->
             val directory = File(root, FOLDER)
             if (writable(directory)) {
-                return Location(directory, freeSpaceWarning(directory), needsPermission = false)
+                return Location(
+                    directory,
+                    needsPermission = false,
+                    removable = true
+                )
             }
         }
 
@@ -54,8 +57,8 @@ object TorrentStorage {
             if (writable(directory)) {
                 return Location(
                     directory,
-                    freeSpaceWarning(directory),
-                    needsPermission = false
+                    needsPermission = false,
+                    removable = true
                 )
             }
         }
@@ -63,7 +66,37 @@ object TorrentStorage {
         val public = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES)
         val directory = File(public, FOLDER)
         directory.mkdirs()
-        return Location(directory, freeSpaceWarning(directory), needsPermission = false)
+        return Location(
+            directory,
+            needsPermission = false,
+            removable = false
+        )
+    }
+
+    fun available(context: Context, path: String): Boolean {
+        if (path.isBlank()) return false
+        val directory = File(path)
+        if (!runCatching { directory.isDirectory }.getOrDefault(false)) return false
+
+        val primary = Environment.getExternalStorageDirectory()
+        if (path == primary.absolutePath || path.startsWith(primary.absolutePath + File.separator)) {
+            return runCatching {
+                Environment.getExternalStorageState(primary) == Environment.MEDIA_MOUNTED
+            }.getOrDefault(false)
+        }
+
+        val manager = context.getSystemService(Context.STORAGE_SERVICE) as? StorageManager
+        val volume = runCatching { manager?.storageVolumes }.getOrNull()
+            .orEmpty()
+            .firstOrNull { volume ->
+                val root = volumePath(volume) ?: return@firstOrNull false
+                path == root || path.startsWith(root + File.separator)
+            }
+        if (volume != null) {
+            return runCatching { volume.state == Environment.MEDIA_MOUNTED }.getOrDefault(false)
+        }
+        if (path.startsWith("/storage/")) return false
+        return runCatching { directory.listFiles() != null }.getOrDefault(false)
     }
 
     private fun writable(directory: File): Boolean {
@@ -102,14 +135,5 @@ object TorrentStorage {
         if (!reflected.isNullOrBlank()) return reflected
         val uuid = volume.uuid ?: return null
         return "/storage/$uuid"
-    }
-
-    private fun freeSpaceWarning(directory: File): String? {
-        val free = runCatching { StatFs(directory.absolutePath).availableBytes }.getOrDefault(0L)
-        return if (free in 1 until 512L * 1024L * 1024L) {
-            "На накопителе меньше 512 МБ свободного места."
-        } else {
-            null
-        }
     }
 }

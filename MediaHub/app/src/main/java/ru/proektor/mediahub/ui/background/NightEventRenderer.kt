@@ -36,6 +36,8 @@ internal class NightEventRenderer {
         isDither = false
     }
 
+    private val evening = EveningEventRenderer()
+
     fun draw(canvas: Canvas, frame: NightEventFrame?, layer: EggLayer, colors: SceneColors) {
         if (frame == null || frame.event.layer != layer) return
         val t = frame.seconds
@@ -50,6 +52,16 @@ internal class NightEventRenderer {
             NightEvent.DREAM_BUBBLE -> dreamBubble(canvas, t, colors)
             NightEvent.SPARKS_DRAGON -> sparksDragon(canvas, t, colors)
             NightEvent.SKY_LANTERN -> skyLantern(canvas, t, colors)
+            NightEvent.PALM_FIREFLIES,
+            NightEvent.PALM_STAR,
+            NightEvent.ECLIPSE,
+            NightEvent.MOON_FISH,
+            NightEvent.MOONBOW,
+            NightEvent.MILKY_WAY,
+            NightEvent.MOON_PATH_WAVE,
+            NightEvent.TURTLES,
+            NightEvent.PLANKTON,
+            NightEvent.SPARK_CONSTELLATION -> evening.drawNight(canvas, frame.event, t, colors)
         }
     }
 
