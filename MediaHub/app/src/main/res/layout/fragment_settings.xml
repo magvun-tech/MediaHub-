@@ -30,6 +30,11 @@
                 android:text="@string/settings_background_category" />
 
             <TextView
+                android:id="@+id/catCast"
+                style="@style/Chip"
+                android:text="@string/settings_cast" />
+
+            <TextView
                 android:id="@+id/catPlaylists"
                 style="@style/Chip"
                 android:text="@string/settings_playlists" />
@@ -180,6 +185,11 @@
                     android:id="@+id/styleQuidditch"
                     style="@style/Chip"
                     android:text="@string/settings_style_quidditch" />
+
+                <TextView
+                    android:id="@+id/styleUnderwater"
+                    style="@style/Chip"
+                    android:text="@string/settings_style_underwater" />
             </LinearLayout>
 
             <LinearLayout
@@ -232,6 +242,38 @@
                         android:text="@string/settings_dim_strong" />
                 </LinearLayout>
             </LinearLayout>
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/sectionCast"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="40dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    style="@style/GroupLabel"
+                    android:text="@string/settings_cast_group" />
+
+                <Button
+                    android:id="@+id/openMiracast"
+                    style="@style/ActionButton"
+                    android:text="@string/settings_miracast_open" />
+            </LinearLayout>
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="@string/settings_cast_hint"
+                android:textColor="@color/text_muted"
+                android:textSize="12sp" />
         </LinearLayout>
 
         <LinearLayout

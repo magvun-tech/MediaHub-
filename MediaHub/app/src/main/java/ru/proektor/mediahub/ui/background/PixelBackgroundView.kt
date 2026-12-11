@@ -13,6 +13,7 @@ import ru.proektor.mediahub.data.BackgroundStyle
 import ru.proektor.mediahub.data.BackgroundTheme
 import ru.proektor.mediahub.data.BeachActivity
 import ru.proektor.mediahub.ui.background.quidditch.QuidditchRenderer
+import ru.proektor.mediahub.ui.background.underwater.UnderwaterRenderer
 import kotlin.math.max
 
 class PixelBackgroundView @JvmOverloads constructor(
@@ -30,6 +31,7 @@ class PixelBackgroundView @JvmOverloads constructor(
     private val backdrop = SceneBackdrop()
     private val renderer = SceneRenderer(backdrop)
     private val quidditch = QuidditchRenderer()
+    private val underwater = UnderwaterRenderer()
     private val frameBitmap = Bitmap.createBitmap(SCENE_W, SCENE_H, Bitmap.Config.ARGB_8888)
     private val frameCanvas = Canvas(frameBitmap)
     private val scenePaint = Paint().apply {
@@ -96,7 +98,7 @@ class PixelBackgroundView @JvmOverloads constructor(
     fun setScene(theme: BackgroundTheme) {
         if (scene == theme) return
         scene = theme
-        if (style == BackgroundStyle.QUIDDITCH) {
+        if (style != BackgroundStyle.BEACH) {
             updateDimShader()
             return
         }
@@ -122,6 +124,9 @@ class PixelBackgroundView @JvmOverloads constructor(
         timeBaseMs = -1L
         if (next == BackgroundStyle.QUIDDITCH) {
             quidditch.prepare()
+            renderStatic(if (animated) 0L else STATIC_TIME_MS)
+        } else if (next == BackgroundStyle.UNDERWATER) {
+            underwater.prepare()
             renderStatic(if (animated) 0L else STATIC_TIME_MS)
         } else if (scene != BackgroundTheme.DARK) {
             renderStatic(if (animated) 0L else STATIC_TIME_MS)
@@ -227,10 +232,13 @@ class PixelBackgroundView @JvmOverloads constructor(
             }
             if (now - lastFrameMs >= FRAME_MS) {
                 lastFrameMs = now
-                if (style == BackgroundStyle.QUIDDITCH) {
-                    quidditch.render(frameCanvas, System.currentTimeMillis(), now - timeBaseMs)
-                } else {
-                    renderer.render(frameCanvas, scene, activity, now - timeBaseMs, now)
+                when (style) {
+                    BackgroundStyle.QUIDDITCH ->
+                        quidditch.render(frameCanvas, System.currentTimeMillis(), now - timeBaseMs)
+                    BackgroundStyle.UNDERWATER ->
+                        underwater.render(frameCanvas, now - timeBaseMs)
+                    else ->
+                        renderer.render(frameCanvas, scene, activity, now - timeBaseMs, now)
                 }
                 invalidate()
             }
@@ -239,16 +247,23 @@ class PixelBackgroundView @JvmOverloads constructor(
     }
 
     private fun renderStatic(timeMs: Long = STATIC_TIME_MS) {
-        if (style == BackgroundStyle.QUIDDITCH) {
-            quidditch.render(frameCanvas, System.currentTimeMillis(), timeMs)
-            return
+        when (style) {
+            BackgroundStyle.QUIDDITCH -> {
+                quidditch.render(frameCanvas, System.currentTimeMillis(), timeMs)
+                return
+            }
+            BackgroundStyle.UNDERWATER -> {
+                underwater.render(frameCanvas, timeMs)
+                return
+            }
+            else -> Unit
         }
         if (scene == BackgroundTheme.DARK) return
         renderer.render(frameCanvas, scene, activity, timeMs, 0L, false)
     }
 
     private fun updateLoop() {
-        val activeScene = style == BackgroundStyle.QUIDDITCH || scene != BackgroundTheme.DARK
+        val activeScene = style != BackgroundStyle.BEACH || scene != BackgroundTheme.DARK
         val shouldRun = animated && !paused && activeScene && isShown
         if (shouldRun && !running) {
             running = true
@@ -286,8 +301,12 @@ class PixelBackgroundView @JvmOverloads constructor(
         shaderLight = light
         shaderStyle = style
 
-        val base = if (style == BackgroundStyle.QUIDDITCH) {
-            0.52f + (dimLevel - 1) * 0.15f
+        val base = if (style != BackgroundStyle.BEACH) {
+            val styleBase = when (style) {
+                BackgroundStyle.UNDERWATER -> 0.40f
+                else -> 0.52f
+            }
+            styleBase + (dimLevel - 1) * 0.15f
         } else {
             val from = if (light.from == BackgroundTheme.DARK) scene else light.from
             val to = if (light.to == BackgroundTheme.DARK) scene else light.to

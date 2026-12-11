@@ -164,6 +164,11 @@
     <string name="settings_history">История</string>
     <string name="settings_animation">Анимация</string>
     <string name="settings_background_category">Фон</string>
+    <string name="settings_cast">Трансляция</string>
+    <string name="settings_cast_group">С телефона</string>
+    <string name="settings_cast_hint">Трансляция экрана телефона через Miracast. На проекторе откроется системное приложение MiraCast — подключи телефон в его меню.</string>
+    <string name="settings_miracast_open">Открыть MiraCast</string>
+    <string name="settings_miracast_missing">MiraCast не найден на проекторе</string>
     <string name="settings_torrent">Торрент</string>
     <string name="settings_torrent_hint">Список загрузок и управление режимом — в разделе «Торренты».</string>
     <string name="settings_torrent_open">Открыть раздел «Торренты»</string>
@@ -212,9 +217,11 @@
     <string name="settings_style">Заставка</string>
     <string name="settings_style_beach">Пляж</string>
     <string name="settings_style_quidditch">Квиддич</string>
+    <string name="settings_style_underwater">Под водой</string>
     <string name="background_caption_default">Тёмный фон без сцены. Включите фон, чтобы заставка менялась по времени суток.</string>
     <string name="background_caption">Сейчас — %1$s: %2$s.</string>
     <string name="background_caption_quidditch">Квиддич: матч, трибуны и сюжеты меняются, небо живёт по текущему времени.</string>
+    <string name="background_caption_underwater">Под водой: стаи рыб кружат у свай, баклан ныряет за добычей.</string>
     <string name="background_time_dawn">рассвет</string>
     <string name="background_time_day">день</string>
     <string name="background_time_sunset">закат</string>

@@ -50,40 +50,58 @@ internal class QuidditchRenderer {
 
         val SCARLET = mapOf(
             'k' to 0x1A1018, 's' to 0xE8B98E, 'r' to 0xA82A38, 'R' to 0x7A1A26,
-            'g' to 0xE8C24A, 'b' to 0x8A5A2E, 'd' to 0x4E3418, 'B' to 0xD8B878
+            'g' to 0xE8C24A, 'b' to 0x8A5A2E, 'd' to 0x4E3418, 'B' to 0xD8B878,
+            'h' to 0x3A2414, 'o' to 0x2A1A12, 'O' to 0x4A3424, 't' to 0x5A4030,
+            'C' to 0xB89A58
         )
         val GREEN = mapOf(
             'k' to 0x101A14, 's' to 0xE8B98E, 'r' to 0x2E6E46, 'R' to 0x1E4A2E,
-            'g' to 0xC8D0D8, 'b' to 0x8A5A2E, 'd' to 0x4E3418, 'B' to 0xD8B878
+            'g' to 0xC8D0D8, 'b' to 0x8A5A2E, 'd' to 0x4E3418, 'B' to 0xD8B878,
+            'h' to 0x3A2414, 'o' to 0x2A1A12, 'O' to 0x4A3424, 't' to 0x5A4030,
+            'C' to 0xB89A58
         )
         val SEEKER = mapOf(
             'k' to 0x1A1410, 's' to 0xE8B98E, 'r' to 0xE8C24A, 'R' to 0xA88A28,
-            'g' to 0xFFFFFF, 'b' to 0x8A5A2E, 'd' to 0x4E3418, 'B' to 0xD8B878
+            'g' to 0xFFFFFF, 'b' to 0x8A5A2E, 'd' to 0x4E3418, 'B' to 0xD8B878,
+            'h' to 0x3A2414, 'o' to 0x2A1A12, 'O' to 0x4A3424, 't' to 0x5A4030,
+            'C' to 0xB89A58
         )
 
         val RIDER_A = listOf(
-            "......kk........",
-            ".....kggk.......",
-            ".....kssk.......",
-            "....krrrrk......",
-            "...krrrrrrk.....",
-            "bbbbbbbbbbbbbbbb",
-            "dddddddddddddddd",
-            "BBBBB...........",
-            ".BBBB...........",
-            "..BB............"
+            "..............kkk.......",
+            ".............khhhk......",
+            ".............khsssk.....",
+            ".............kskssk.....",
+            ".............ksssk......",
+            "..........ggkRrrrk......",
+            "........ggkRrrrrrrk.....",
+            "........gkRrrrrrrrrk....",
+            "........kRRrrrrrrrkssk..",
+            ".......kRttrrrrrksssk...",
+            ".....koOktRRRRrrkssk....",
+            "BBBBBBddbbbbbbbbbssbbbbg",
+            "BBBBBBdddddddddddddddddd",
+            "BBBBBC..................",
+            ".BBBC...................",
+            "..BB...................."
         )
         val RIDER_B = listOf(
-            "......kk........",
-            ".....kggk.......",
-            ".....kssk.......",
-            "....krrrrk......",
-            "..krrrrrrrrk....",
-            "bbbbbbbbbbbbbbbb",
-            "dddddddddddddddd",
-            "BBBBB...........",
-            ".BBBB...........",
-            "..BB............"
+            "..............kkk.......",
+            ".............khhhk......",
+            ".............khsssk.....",
+            ".............kskssk.....",
+            ".............ksssk......",
+            "..........ggkRrrrk......",
+            "........ggkRrrrrrrk.....",
+            ".......ggkRrrrrrrrrk....",
+            ".......gkRRrrrrrrrkssk..",
+            ".......kRttrrrrrksssk...",
+            ".....koOktRRRRrrkssk....",
+            "BBBBBBddbbbbbbbbbssbbbbg",
+            "BBBBBBdddddddddddddddddd",
+            "BBBBBC..................",
+            ".BBBC...................",
+            "..BB...................."
         )
 
         val CLOUD_SMALL = listOf(
@@ -101,38 +119,6 @@ internal class QuidditchRenderer {
 
         val BIRD_UP = listOf("..#...#..", "...#.#...", ".........")
         val BIRD_DOWN = listOf(".........", "...#.#...", "..#...#..")
-
-        val DEMENTOR_ROWS = listOf(
-            "....kkkkkk....",
-            "..kkddddddkk..",
-            ".keddddddddek.",
-            ".kddddddddddk.",
-            "kedddddddddddek",
-            "kddddddddddddk",
-            "kddddddddddddk",
-            ".kddddddddddk.",
-            "..kddddddddk..",
-            "...kddddddk...",
-            "...kddddddk...",
-            "..kddddddddk..",
-            "..kddddddddk..",
-            ".kddddddddddk.",
-            ".kddddddddddk.",
-            "kedddddddddddek",
-            "kddddddddddddk",
-            ".kddddddddddk.",
-            ".kddddddddddk.",
-            "..kddddddddk..",
-            "..kddddddddk..",
-            "...kddddddk...",
-            "...kddddddk...",
-            "....kddddk....",
-            "....kdddk.....",
-            ".....kdk......",
-            ".....k.k......",
-            ".............."
-        )
-        val DEMENTOR_MAP = mapOf('k' to 0x10161F, 'd' to 0x232C3A, 'e' to 0x3E4E62)
 
         val OWL_A = listOf(
             "..k.k..",
@@ -417,7 +403,7 @@ internal class QuidditchRenderer {
         PixelSprite.build(RIDER_A, SEEKER),
         PixelSprite.build(RIDER_B, SEEKER)
     )
-    private val dementorSprite = PixelSprite.build(DEMENTOR_ROWS, DEMENTOR_MAP)
+    private val dementorRenderer = DementorRenderer()
     private val owlSprites = arrayOf(
         PixelSprite.build(OWL_A, OWL_MAP),
         PixelSprite.build(OWL_B, OWL_MAP)
@@ -1006,9 +992,11 @@ internal class QuidditchRenderer {
             QuidditchEgg.MINI_DEMENTOR -> {
                 val x = (-30 + (W + 60) * egg.progress).toInt()
                 val y = 40 + (4 * sin(egg.progress * 8f)).toInt()
-                spritePaint.alpha = 190
-                dementorSprite.draw(canvas, x, y, spritePaint)
-                spritePaint.alpha = 255
+                val save = canvas.save()
+                canvas.translate(x.toFloat(), y.toFloat())
+                canvas.scale(0.7f, 0.7f)
+                dementorRenderer.draw(canvas, 13, 0, t, 0f, 190)
+                canvas.restoreToCount(save)
             }
             QuidditchEgg.HIPPOGRIFF -> {
                 val x = (W + 30 - (W + 60) * egg.progress).toInt()
@@ -1182,23 +1170,33 @@ internal class QuidditchRenderer {
     }
 
     private fun drawDementors(canvas: Canvas, t: Float, amount: Float) {
-        val bases = intArrayOf(58, 182, 306)
+        val centers = intArrayOf(82, 192, 302)
         for (i in 0 until 3) {
-            val x = bases[i] + (sin(t * 0.37f + i * 1.9f) * 10f).toInt()
-            val y = 88 + (sin(t * 0.55f + i * 1.3f) * 5f).toInt()
-            spritePaint.alpha = (205f * amount).toInt().coerceIn(0, 255)
-            dementorSprite.draw(canvas, x, y, spritePaint)
-            spritePaint.alpha = 255
-            for (k in 0 until 4) {
-                fill.color = 0x3E4E62
-                fill.alpha = ((60 - k * 10) * amount).toInt().coerceIn(0, 255)
-                canvas.drawRect(
-                    (x + 5 + k * 3).toFloat(), (y + 26 + k).toFloat(),
-                    (x + 6 + k * 3).toFloat(), (y + 27 + k).toFloat(), fill
-                )
-            }
-            fill.alpha = 255
+            val cx = centers[i] + (sin(t * 0.37f + i * 1.9f) * 8f).toInt()
+            val top = 64 + (sin(t * 0.55f + i * 1.3f) * 5f).toInt() + i * 2
+            drawDementorMist(canvas, cx, top, t, i, amount)
+            dementorRenderer.draw(canvas, cx, top, t, i * 2.1f, (255f * amount).toInt())
         }
+    }
+
+    private fun drawDementorMist(
+        canvas: Canvas,
+        cx: Int,
+        top: Int,
+        t: Float,
+        index: Int,
+        amount: Float
+    ) {
+        for (k in 0 until 5) {
+            val x = cx - 14 + hash(k, index, 140) % 28 +
+                (sin(t * 0.8f + k * 1.7f + index) * 3f).toInt()
+            val y = top + 30 + hash(k, index, 141) % 16
+            val length = 1 + hash(k, index, 142) % 3
+            fill.color = 0x8A9AB0
+            fill.alpha = ((18 + hash(k, index, 143) % 14) * amount).toInt().coerceIn(0, 255)
+            canvas.drawRect(x.toFloat(), y.toFloat(), (x + length).toFloat(), (y + 1).toFloat(), fill)
+        }
+        fill.alpha = 255
     }
 
     // ------------------------------------------------------------- players
@@ -1257,8 +1255,11 @@ internal class QuidditchRenderer {
         val shift = -10f * scare
         val wobble = 1.5f * scare
 
-        drawRider(canvas, riders.beaterX + sin(t * 7f + 1f) * wobble, riders.beaterY + shift,
+        val beaterX = riders.beaterX + sin(t * 7f + 1f) * wobble
+        val beaterY = riders.beaterY + shift
+        drawRider(canvas, beaterX, beaterY,
             cos(t * 0.21f + 2.2f), greenRiders, t, 1)
+        drawBeaterBat(canvas, beaterX, beaterY, riderFacing[1])
         drawRider(canvas, riders.cX + sin(t * 7f + 2f) * wobble, riders.cY + shift,
             cos(t * 0.25f + 4.5f), greenRiders, t, 2)
         drawRider(canvas, riders.bX + sin(t * 7f + 3f) * wobble, riders.bY + shift,
@@ -1282,15 +1283,20 @@ internal class QuidditchRenderer {
             fill.alpha = 255
         }
 
+        val aX = riders.aX + sin(t * 7f + 4f) * wobble
+        val aY = riders.aY + shift
+        val bX = riders.bX + sin(t * 7f + 3f) * wobble
+        val bY = riders.bY + shift
+
         val since = t - 2f
         if (since >= 0f) {
             val cycleIndex = (since / 6f).toInt()
             val local = since % 6f
             val fromA = cycleIndex % 2 == 0
-            val ax = (if (fromA) riders.aX else riders.bX) + 9f
-            val ay = (if (fromA) riders.aY else riders.bY) + 3f
-            val bx = (if (fromA) riders.bX else riders.aX) + 9f
-            val by = (if (fromA) riders.bY else riders.aY) + 3f
+            val ax = handX(if (fromA) aX else bX, riderFacing[if (fromA) 4 else 3])
+            val ay = handY(if (fromA) aY else bY)
+            val bx = handX(if (fromA) bX else aX, riderFacing[if (fromA) 3 else 4])
+            val by = handY(if (fromA) bY else aY)
             if (local < 1.2f) {
                 val p = local / 1.2f
                 val qx = ax + (bx - ax) * p
@@ -1300,7 +1306,7 @@ internal class QuidditchRenderer {
                 drawQuaffle(canvas, bx, by)
             }
         } else {
-            drawQuaffle(canvas, riders.aX + 9f, riders.aY + 3f)
+            drawQuaffle(canvas, handX(aX, riderFacing[4]), handY(aY))
         }
 
         if (phase in 92f..96f) {
@@ -1344,11 +1350,21 @@ internal class QuidditchRenderer {
             }
             fill.color = 0x2E5628
             fill.alpha = 120
-            canvas.drawRect(x + 3f, 168f, x + 11f, 169f, fill)
+            canvas.drawRect(x + 8f, 168f, x + 16f, 169f, fill)
             fill.alpha = 80
-            canvas.drawRect(x + 4f, 169f, x + 10f, 170f, fill)
+            canvas.drawRect(x + 9f, 169f, x + 15f, 170f, fill)
             fill.alpha = 255
         }
+    }
+
+    private fun drawBeaterBat(canvas: Canvas, x: Float, y: Float, facing: Int) {
+        val hand = handX(x, facing).toInt()
+        val hy = (y + 10f).toInt()
+        rect(canvas, hand, hy - 7, 2, 7, WOOD)
+        px(canvas, hand, hy - 7, WOOD_LIGHT)
+        rect(canvas, hand - 1, hy - 10, 3, 3, WOOD)
+        px(canvas, hand - 1, hy - 10, WOOD_LIGHT)
+        px(canvas, hand + 1, hy - 8, WOOD_DARK)
     }
 
     private fun drawQuaffle(canvas: Canvas, x: Float, y: Float) {
@@ -1366,8 +1382,8 @@ internal class QuidditchRenderer {
         if (phase in 32f..64f) {
             val k = (phase - 32f) / 32f
             val blend = sin(k * PI.toFloat())
-            b1x += (aX + 14f - b1x) * blend
-            b1y += (aY + 2f - b1y) * blend
+            b1x += (aX + 16f - b1x) * blend
+            b1y += (aY + 6f - b1y) * blend
         }
         return floatArrayOf(b1x, b1y, b2x, b2y)
     }
@@ -1692,6 +1708,10 @@ internal class QuidditchRenderer {
         }
     }
 
+    private fun handX(x: Float, facing: Int): Float = x + if (facing > 0) 19f else 4f
+
+    private fun handY(y: Float): Float = y + 8f
+
     private fun drawRider(
         canvas: Canvas,
         x: Float,
@@ -1711,16 +1731,17 @@ internal class QuidditchRenderer {
         riderFacing[index] = facing
         val save = canvas.save()
         if (facing < 0) {
-            canvas.scale(-1f, 1f, (x.toInt() + 8).toFloat(), (y.toInt() + 5).toFloat())
+            canvas.scale(-1f, 1f, (x.toInt() + 12).toFloat(), (y.toInt() + 8).toFloat())
         }
         sprite.draw(canvas, x.toInt(), y.toInt(), spritePaint)
         canvas.restoreToCount(save)
         fill.color = if (sprites === greenRiders) 0x2E6E46 else if (sprites === seekerRiders) GOLD else 0xA82A38
         val dir = if (vx >= 0f) -1 else 1
+        val base = if (vx >= 0f) 4 else 20
         for (k in 1..3) {
             fill.alpha = (110 - k * 25).coerceAtLeast(0)
-            val tx = (x + (if (dir < 0) 3 else 12) + dir * k * 2).toInt()
-            val ty = (y + 6 + k / 2).toInt()
+            val tx = (x + base + dir * k * 2).toInt()
+            val ty = (y + 10 + k / 2).toInt()
             canvas.drawRect(tx.toFloat(), ty.toFloat(), (tx + 1).toFloat(), (ty + 1).toFloat(), fill)
         }
         fill.alpha = 255

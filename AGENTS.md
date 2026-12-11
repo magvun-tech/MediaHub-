@@ -38,5 +38,6 @@
 - Явно указанный `-Device` не подменяется другим устройством при ошибке.
 - Если `ok=false`, смотри поля `errors`, `failedStep` и `log`.
 - Скриншот: `.\tools\mediahub.cmd shot <имя> -Json` или `screenshot -Json`.
+- Превью фона «Под водой» на компьютере: `test\prototype\preview_underwater.cmd` — обновляет кадры, рендерит 24-секундный MP4 и открывает страницу в браузере. `-NoVideo` — только кадры, `-NoOpen` — без браузера. Смоук: `python test\prototype\test_underwater_preview.py`.
 - Логи: `.\tools\mediahub.cmd crash -Json`; полный `logcat -Json -Lines 200` — только при отладке.
 - Подробная инструкция: `docs/build-and-deploy.md`.

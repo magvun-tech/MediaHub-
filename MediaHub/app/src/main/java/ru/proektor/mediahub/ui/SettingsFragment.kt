@@ -1,5 +1,6 @@
 package ru.proektor.mediahub.ui
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Bundle
 import android.view.LayoutInflater
@@ -66,12 +67,14 @@ class SettingsFragment : Fragment() {
         categories = mapOf(
             SettingsCategory.GENERAL to view.findViewById(R.id.catGeneral),
             SettingsCategory.BACKGROUND to view.findViewById(R.id.catBackground),
+            SettingsCategory.CAST to view.findViewById(R.id.catCast),
             SettingsCategory.PLAYLISTS to view.findViewById(R.id.catPlaylists),
             SettingsCategory.TORRENT to view.findViewById(R.id.catTorrent)
         )
         sections = mapOf(
             SettingsCategory.GENERAL to view.findViewById(R.id.sectionGeneral),
             SettingsCategory.BACKGROUND to view.findViewById(R.id.sectionBackground),
+            SettingsCategory.CAST to view.findViewById(R.id.sectionCast),
             SettingsCategory.PLAYLISTS to view.findViewById(R.id.sectionPlaylists),
             SettingsCategory.TORRENT to view.findViewById(R.id.sectionTorrent)
         )
@@ -105,6 +108,10 @@ class SettingsFragment : Fragment() {
 
         val openMenu = view.findViewById<Button>(R.id.openMenu)
         openMenu.setOnClickListener { openStandardMenu() }
+
+        view.findViewById<Button>(R.id.openMiracast).setOnClickListener {
+            openMiracast()
+        }
 
         view.findViewById<Button>(R.id.addPlaylist).setOnClickListener {
             PlaylistDialog(requireContext(), null, ::savePlaylist).show()
@@ -357,6 +364,38 @@ class SettingsFragment : Fragment() {
         }
     }
 
+    private fun openMiracast() {
+        val context = requireContext()
+        val intent = miracastLaunchIntent()
+        if (intent == null) {
+            Toast.makeText(context, R.string.settings_miracast_missing, Toast.LENGTH_LONG).show()
+            return
+        }
+        try {
+            startActivity(intent)
+        } catch (e: ActivityNotFoundException) {
+            Toast.makeText(context, R.string.settings_miracast_missing, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun miracastLaunchIntent(): Intent? {
+        val manager = requireContext().packageManager
+        val categories = listOf(
+            Intent.CATEGORY_LEANBACK_LAUNCHER,
+            Intent.CATEGORY_LAUNCHER
+        )
+        for (category in categories) {
+            val query = Intent(Intent.ACTION_MAIN)
+                .addCategory(category)
+                .setPackage(MIRACAST_PACKAGE)
+            val activity = manager.queryIntentActivities(query, 0).firstOrNull() ?: continue
+            return Intent(Intent.ACTION_MAIN)
+                .addCategory(category)
+                .setClassName(activity.activityInfo.packageName, activity.activityInfo.name)
+        }
+        return manager.getLaunchIntentForPackage(MIRACAST_PACKAGE)
+    }
+
     private fun testPlayer() {
         startActivity(
             Intent(requireContext(), PlayerActivity::class.java)
@@ -384,7 +423,8 @@ class SettingsFragment : Fragment() {
 
         val styleChips = mapOf(
             BackgroundStyle.BEACH to root.findViewById<TextView>(R.id.styleBeach),
-            BackgroundStyle.QUIDDITCH to root.findViewById<TextView>(R.id.styleQuidditch)
+            BackgroundStyle.QUIDDITCH to root.findViewById<TextView>(R.id.styleQuidditch),
+            BackgroundStyle.UNDERWATER to root.findViewById<TextView>(R.id.styleUnderwater)
         )
         styleChips.forEach { (style, chip) ->
             chip.isSelected = prefs.backgroundStyle == style
@@ -423,6 +463,8 @@ class SettingsFragment : Fragment() {
             !prefs.backgroundEnabled -> getString(R.string.background_caption_default)
             prefs.backgroundStyle == BackgroundStyle.QUIDDITCH ->
                 getString(R.string.background_caption_quidditch)
+            prefs.backgroundStyle == BackgroundStyle.UNDERWATER ->
+                getString(R.string.background_caption_underwater)
             else -> {
                 val moment = AppTheme.momentForNow()
                 getString(
@@ -475,6 +517,8 @@ class SettingsFragment : Fragment() {
                 prefs.backgroundStyle == BackgroundStyle.BEACH
             root.findViewById<TextView>(R.id.styleQuidditch)?.isSelected =
                 prefs.backgroundStyle == BackgroundStyle.QUIDDITCH
+            root.findViewById<TextView>(R.id.styleUnderwater)?.isSelected =
+                prefs.backgroundStyle == BackgroundStyle.UNDERWATER
             updateBackgroundCaption(root)
         }
     }
@@ -488,12 +532,14 @@ class SettingsFragment : Fragment() {
 
     companion object {
         private const val TEST_STREAM = "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8"
+        private const val MIRACAST_PACKAGE = "cn.formovie.fengos.miracast"
     }
 }
 
 private enum class SettingsCategory {
     GENERAL,
     BACKGROUND,
+    CAST,
     PLAYLISTS,
     TORRENT
 }

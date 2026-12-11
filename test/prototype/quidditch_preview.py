@@ -52,32 +52,54 @@ CROWD_COLORS = [0xA82A38, 0xE8C24A, 0x2E6E46, 0xC8D0D8, 0x3A5A9E, 0xD8B43A]
 CROWD_MUTED = [0x2E2E3A, 0x3A3A48, 0x46424E, 0x33303C]
 
 SCARLET = {"k": 0x1A1018, "s": 0xE8B98E, "r": 0xA82A38, "R": 0x7A1A26,
-           "g": 0xE8C24A, "b": WOOD, "d": 0x4E3418, "B": 0xC8A868}
+           "g": 0xE8C24A, "b": WOOD, "d": 0x4E3418, "B": 0xC8A868,
+           "h": 0x3A2414, "o": 0x2A1A12, "O": 0x4A3424, "t": 0x5A4030,
+           "C": 0xB89A58}
 GREEN = {"k": 0x101A14, "s": 0xE8B98E, "r": 0x2E6E46, "R": 0x1E4A2E,
-         "g": 0xC8D0D8, "b": WOOD, "d": 0x4E3418, "B": 0xC8A868}
+         "g": 0xC8D0D8, "b": WOOD, "d": 0x4E3418, "B": 0xC8A868,
+         "h": 0x3A2414, "o": 0x2A1A12, "O": 0x4A3424, "t": 0x5A4030,
+         "C": 0xB89A58}
 SEEKER = {"k": 0x1A1410, "s": 0xE8B98E, "r": 0xE8C24A, "R": 0xA88A28,
-          "g": 0xFFFFFF, "b": WOOD, "d": 0x4E3418, "B": 0xC8A868}
+          "g": 0xFFFFFF, "b": WOOD, "d": 0x4E3418, "B": 0xC8A868,
+          "h": 0x3A2414, "o": 0x2A1A12, "O": 0x4A3424, "t": 0x5A4030,
+          "C": 0xB89A58}
 
 RIDER_A = [
-    ".....kk.......",
-    "....kggk......",
-    "....kssk......",
-    "...krrrrk.....",
-    "..krrrrrrk....",
-    "bbbbbbbbbbbbbb",
-    "dddddddddddddd",
-    "BBBB..........",
+    "..............kkk.......",
+    ".............khhhk......",
+    ".............khsssk.....",
+    ".............kskssk.....",
+    ".............ksssk......",
+    "..........ggkRrrrk......",
+    "........ggkRrrrrrrk.....",
+    "........gkRrrrrrrrrk....",
+    "........kRRrrrrrrrkssk..",
+    ".......kRttrrrrrksssk...",
+    ".....koOktRRRRrrkssk....",
+    "BBBBBBddbbbbbbbbbssbbbbg",
+    "BBBBBBdddddddddddddddddd",
+    "BBBBBC..................",
+    ".BBBC...................",
+    "..BB....................",
 ]
 
 RIDER_B = [
-    "......kk......",
-    ".....kggk.....",
-    ".....kssk.....",
-    "....krrrrk....",
-    "...krrrrrrk...",
-    "bbbbbbbbbbbbbb",
-    "dddddddddddddd",
-    ".BBBB.........",
+    "..............kkk.......",
+    ".............khhhk......",
+    ".............khsssk.....",
+    ".............kskssk.....",
+    ".............ksssk......",
+    "..........ggkRrrrk......",
+    "........ggkRrrrrrrk.....",
+    ".......ggkRrrrrrrrrk....",
+    ".......gkRRrrrrrrrkssk..",
+    ".......kRttrrrrrksssk...",
+    ".....koOktRRRRrrkssk....",
+    "BBBBBBddbbbbbbbbbssbbbbg",
+    "BBBBBBdddddddddddddddddd",
+    "BBBBBC..................",
+    ".BBBC...................",
+    "..BB....................",
 ]
 
 CLOUD_SMALL = [
@@ -609,46 +631,107 @@ def draw_fans(f, t, phase):
             f.px(x + 5, y - 5, robe)
 
 
-DEMENTOR = [
-    "....kkkkkk....",
-    "..kkddddddkk..",
-    ".keddddddddek.",
-    ".kddddddddddk.",
-    "kedddddddddddek",
-    "kddddddddddddk",
-    "kddddddddddddk",
-    ".kddddddddddk.",
-    "..kddddddddk..",
-    "...kddddddk...",
-    "...kddddddk...",
-    "..kddddddddk..",
-    "..kddddddddk..",
-    ".kddddddddddk.",
-    ".kddddddddddk.",
-    "kedddddddddddek",
-    "kddddddddddddk",
-    ".kddddddddddk.",
-    ".kddddddddddk.",
-    "..kddddddddk..",
-    "..kddddddddk..",
-    "...kddddddk...",
-    "...kddddddk...",
-    "....kddddk....",
-    "....kdddk.....",
-    ".....kdk......",
-    ".....k.k......",
-    "..............",
-]
+DEMENTOR_OUTLINE = 0x06090F
+DEMENTOR_ROBE = 0x232C3B
+DEMENTOR_SHADOW = 0x141B26
+DEMENTOR_RIM = 0x46566C
+DEMENTOR_VOID = 0x03050A
+DEMENTOR_BONE = 0x9AA9B7
+DEMENTOR_BONE_HI = 0xC9D6DE
+
+DEMENTOR_HOOD_HALF = [1, 2, 3, 4, 5, 6, 7, 7, 8, 8, 8, 8, 8, 8, 8, 8, 7, 6, 5]
+DEMENTOR_OPENING_HALF = [0, 0, 0, 0, 0, 0, 2, 3, 4, 4, 4, 4, 4, 4, 4, 3, 2, 0, 0]
+DEMENTOR_BODY_HALF = [6, 7, 8, 9, 10, 9, 8, 8, 7, 7, 7, 8, 8, 9, 9, 10, 10, 10,
+                      10, 10, 10, 9, 9]
+
+
+def dementor_sway(t, phase, row):
+    amount = max(0.0, (row - 18) / 22.0)
+    return int(round(math.sin(t * 1.1 + phase + row * 0.06) * amount * 2.0))
+
+
+def draw_dementor(f, cx, top, t, phase=0.0):
+    dx = int(round(math.sin(t * 0.7 + phase) * 0.4))
+    for row, half in enumerate(DEMENTOR_HOOD_HALF):
+        left = cx - half + dx
+        right = cx + half + dx
+        for x in range(left, right + 1):
+            if x in (left, right):
+                color = DEMENTOR_OUTLINE
+            elif x == left + 1 and 4 <= row <= 7:
+                color = DEMENTOR_RIM
+            elif x == cx + 3 + dx and 5 <= row <= 7:
+                color = DEMENTOR_SHADOW
+            else:
+                color = DEMENTOR_ROBE
+            f.px(x, top + row, color)
+        opening = DEMENTOR_OPENING_HALF[row]
+        if opening > 0:
+            f.rect(cx - opening + dx, top + row, opening * 2 + 1, 1, DEMENTOR_VOID)
+
+    for index, half in enumerate(DEMENTOR_BODY_HALF):
+        row = 18 + index
+        dx = dementor_sway(t, phase, row)
+        left = cx - half + dx
+        right = cx + half + dx
+        for x in range(left, right + 1):
+            if x in (left, right):
+                color = DEMENTOR_OUTLINE
+            elif x == left + 1 and 20 <= row <= 24:
+                color = DEMENTOR_RIM
+            else:
+                color = DEMENTOR_ROBE
+            f.px(x, top + row, color)
+
+    hand_spans = {
+        29: ((-11, -9), (9, 11)),
+        30: ((-11, -9), (9, 11)),
+        31: ((-11, -11), (-9, -9), (9, 9), (11, 11)),
+        32: ((-11, -11), (-9, -9), (9, 9), (11, 11)),
+        33: ((-10, -10), (10, 10)),
+    }
+    for row, spans in hand_spans.items():
+        dx = dementor_sway(t, phase, row)
+        for lo, hi in spans:
+            for x in range(cx + lo + dx, cx + hi + dx + 1):
+                color = DEMENTOR_BONE_HI if (x + row) % 4 == 0 else DEMENTOR_BONE
+                f.px(x, top + row, color)
+
+    for row in range(23, 41):
+        half = DEMENTOR_BODY_HALF[row - 18]
+        dx = dementor_sway(t, phase, row)
+        for local in (16 - half, 14):
+            if h2(local, row, 11) % 3 != 0:
+                f.px(cx + local - 13 + dx, top + row, DEMENTOR_RIM)
+
+    dx = dementor_sway(t, phase, 40)
+    for local in range(3, 24):
+        end = 41 + h2(local, 1, 17) % 7
+        for row in range(41, end + 1):
+            color = DEMENTOR_OUTLINE if h2(local, row, 19) % 5 == 0 else DEMENTOR_SHADOW
+            f.px(cx + local - 13 + dx, top + row, color)
+    for i in range(5):
+        local = 4 + h2(i, 2, 21) % 19
+        row = 44 + h2(i, 3, 23) % 6
+        drift = int(math.sin(t + i))
+        f.px(cx + local - 13 + dx + drift, top + row, DEMENTOR_SHADOW)
+
+
+def draw_dementor_mist(f, cx, top, t, index):
+    for k in range(5):
+        x = (cx - 14 + h2(k, index, 140) % 28 +
+             int(math.sin(t * 0.8 + k * 1.7 + index) * 3))
+        y = top + 30 + h2(k, index, 141) % 16
+        length = 1 + h2(k, index, 142) % 3
+        f.rect(x, y, length, 1, 0x8A9AB0, 18 + h2(k, index, 143) % 14)
 
 
 def draw_dementors(f, t, phase):
-    for i, base_x in enumerate((58, 182, 306)):
-        x = base_x + int(math.sin(t * 0.37 + i * 1.9) * 10)
-        y = 88 + int(math.sin(t * 0.55 + i * 1.3) * 5)
-        f.sprite(DEMENTOR, {"k": 0x10161F, "d": 0x232C3A, "e": 0x3E4E62}, x, y, 205)
-        f.glow(x + 7, y + 14, 14, 16, 0x33455C, 0.10, 40 + i)
-        for k in range(4):
-            f.px(x + 5 + k * 3, y + 26 + k, 0x3E4E62, 60 - k * 10)
+    for i, base in enumerate((82, 192, 302)):
+        cx = base + int(math.sin(t * 0.37 + i * 1.9) * 8)
+        top = 64 + int(math.sin(t * 0.55 + i * 1.3) * 5) + i * 2
+        draw_dementor_mist(f, cx, top, t, i)
+        draw_dementor(f, cx, top, t, i * 2.1)
 
 
 OWL_A = [
@@ -735,10 +818,14 @@ def bludger_positions(t, chaser):
     if 32 <= phase < 64:
         k = (phase - 32) / 32.0
         ease = k * k * (3 - 2 * k)
-        target_x = chaser[0] + 14
-        target_y = chaser[1] + 2
+        target_x = chaser[0] + 16
+        target_y = chaser[1] + 6
         b1 = (b1[0] + (target_x - b1[0]) * ease, b1[1] + (target_y - b1[1]) * ease)
     return b1, b2
+
+
+def rider_hand(x, y, vx):
+    return x + (19 if vx >= 0 else 4), y + 8
 
 
 def draw_rider(f, x, y, vx, palette, t, idx):
@@ -748,9 +835,10 @@ def draw_rider(f, x, y, vx, palette, t, idx):
         art = [line[::-1] for line in art]
     f.sprite(art, palette, int(x), int(y))
     trail_dir = -1 if vx >= 0 else 1
+    base = 4 if trail_dir < 0 else 20
     for k in range(1, 4):
-        f.px(int(x) + (3 if trail_dir < 0 else 10) + trail_dir * k * 2,
-             int(y) + 5 + k // 2, palette["r"], 110 - k * 25)
+        f.px(int(x) + base + trail_dir * k * 2,
+             int(y) + 10 + k // 2, palette["r"], 110 - k * 25)
 
 
 def draw_players(f, t, scare=0.0):
@@ -782,14 +870,18 @@ def draw_players(f, t, scare=0.0):
         f.px(int(bx) - 4, int(by) - 1, 0x2A2A32, 70)
 
     local = (phase - 2) % 6
+    a_x = pos["a"][0] + math.sin(t * 7 + 4) * wobble
+    a_y = pos["a"][1] + shift
+    b_x = pos["b"][0] + math.sin(t * 7 + 3) * wobble
+    b_y = pos["b"][1] + shift
     if local < 1.2 and 0 <= phase - 2:
         p = local / 1.2
-        ax, ay = pos["a"][0] + 9, pos["a"][1] + 3
-        bx, by = pos["b"][0] + 9, pos["b"][1] + 3
+        ax, ay = rider_hand(a_x, a_y, v_a)
+        bx, by = rider_hand(b_x, b_y, v_b)
         qx = ax + (bx - ax) * p
         qy = ay + (by - ay) * p - math.sin(p * math.pi) * 12
     else:
-        qx, qy = pos["a"][0] + 9, pos["a"][1] + 3
+        qx, qy = rider_hand(a_x, a_y, v_a)
     f.rect(int(qx), int(qy), 3, 3, 0xA83228)
     f.px(int(qx), int(qy), 0xD85A44)
     f.px(int(qx) + 2, int(qy) + 2, 0x7A1A1A)
@@ -812,16 +904,18 @@ def draw_players(f, t, scare=0.0):
         f.px(int(sx) - 5, int(sy) + wob + 1, GOLD, 60)
         f.px(int(sx) - 2, int(sy) - 2, GOLD_HI, 70)
 
-    if 32 <= phase < 64:
-        bx, by = pos["beater"]
-        f.px(int(bx) + 8, int(by) - 4, WOOD_LIGHT)
-        f.px(int(bx) + 9, int(by) - 5, WOOD)
-        f.px(int(bx) + 10, int(by) - 6, WOOD_DARK)
+    bx = pos["beater"][0] + math.sin(t * 7 + 1) * wobble
+    by = pos["beater"][1] + shift
+    hand_x = int(bx) + (18 if v_beater >= 0 else 4)
+    hand_y = int(by) + 10
+    f.rect(hand_x, hand_y - 7, 1, 7, WOOD)
+    f.rect(hand_x - 1, hand_y - 10, 3, 3, WOOD_LIGHT)
+    f.px(hand_x + 1, hand_y - 10, WOOD_DARK)
 
     for key in ("seeker", "a", "b", "c", "beater"):
         x, y = pos[key]
-        f.rect(int(x) + 3, 168, 8, 1, 0x2E5628, 120)
-        f.rect(int(x) + 4, 169, 6, 1, 0x2E5628, 80)
+        f.rect(int(x) + 8, 168, 8, 1, 0x2E5628, 120)
+        f.rect(int(x) + 9, 169, 6, 1, 0x2E5628, 80)
 
 
 def draw_scene(t, hour=12.0):
@@ -854,8 +948,6 @@ def draw_scene(t, hour=12.0):
     draw_pitch(f)
     if scenario == "crowd":
         draw_fans(f, t, sc_phase)
-    if scenario == "dementors":
-        draw_dementors(f, t, sc_phase)
     draw_railing(f, t)
     f.blend_region(light["ground_tint"], int(light["ground_alpha"]), 96, H)
     f.flatten()
@@ -870,6 +962,8 @@ def draw_scene(t, hour=12.0):
     darkness = min(1.0, light["stars"] / 200.0)
     draw_hoops_end(f, 58)
     draw_hoops_end(f, 326)
+    if scenario == "dementors":
+        draw_dementors(f, t, sc_phase)
     draw_players(f, t, 0.85 if scenario == "dementors" else 0.0)
     return f.composite()
 
