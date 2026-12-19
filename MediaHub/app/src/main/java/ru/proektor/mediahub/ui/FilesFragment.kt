@@ -22,6 +22,7 @@ import androidx.recyclerview.widget.RecyclerView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import ru.proektor.mediahub.MainActivity
 import ru.proektor.mediahub.PlayerActivity
 import ru.proektor.mediahub.R
 import ru.proektor.mediahub.data.FileBrowser
@@ -57,6 +58,7 @@ class FilesFragment : Fragment() {
     private var sheetReturnPath: String? = null
     private var busy = false
     private var loadToken = 0
+    private var launchRoot: String? = null
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -108,16 +110,22 @@ class FilesFragment : Fragment() {
                     when {
                         sheet.visibility == View.VISIBLE -> hideSheet()
                         moveSource != null -> cancelMove()
-                        currentDir != null -> navigateUp()
+                        currentDir != null -> {
+                            if (!returnAtLaunchRoot()) navigateUp()
+                        }
                         else -> {
-                            isEnabled = false
-                            requireActivity().onBackPressedDispatcher.onBackPressed()
+                            if (!returnToOrigin()) {
+                                isEnabled = false
+                                requireActivity().onBackPressedDispatcher.onBackPressed()
+                            }
                         }
                     }
                 }
             }
         )
 
+        launchRoot = arguments?.getString(ARG_PATH)
+            ?.let { runCatching { File(it).canonicalPath }.getOrNull() }
         val initial = arguments?.getString(ARG_PATH)
             ?.let(::File)
             ?.takeIf { it.isDirectory && it.canRead() }
@@ -297,12 +305,13 @@ class FilesFragment : Fragment() {
 
     private fun navigateUp() {
         val directory = currentDir ?: return
+        if (returnAtLaunchRoot()) return
         val isVolumeRoot = FileBrowser.volumes(requireContext())
             .any { it.path == directory.absolutePath }
         val parent = directory.parentFile
 
         if (isVolumeRoot || parent == null) {
-            showVolumes()
+            if (!returnToOrigin()) showVolumes()
             return
         }
 
@@ -311,6 +320,17 @@ class FilesFragment : Fragment() {
         prefs.lastFolder = parent.absolutePath
         load()
     }
+
+    private fun returnAtLaunchRoot(): Boolean {
+        val root = launchRoot ?: return false
+        val current = currentDir ?: return false
+        val currentPath = runCatching { current.canonicalPath }.getOrNull() ?: return false
+        if (currentPath != root) return false
+        return returnToOrigin()
+    }
+
+    private fun returnToOrigin(): Boolean =
+        (activity as? MainActivity)?.returnFromFolder() == true
 
     private fun showVolumes() {
         focusPath = null
@@ -351,9 +371,15 @@ class FilesFragment : Fragment() {
 
     private fun confirmDelete(entry: FileEntry) {
         sheetReturnPath = entry.path
+        val folder = entry.kind == FileKind.FOLDER
         showSheet(
-            title = getString(R.string.files_delete_title),
-            meta = getString(R.string.files_delete_message, entry.name),
+            title = getString(
+                if (folder) R.string.files_delete_folder_title else R.string.files_delete_title
+            ),
+            meta = getString(
+                if (folder) R.string.files_delete_folder_message else R.string.files_delete_message,
+                entry.name
+            ),
             actions = listOf(
                 SheetAction(getString(R.string.files_cancel)) { },
                 SheetAction(getString(R.string.files_delete)) { deleteFile(entry) }
@@ -366,6 +392,7 @@ class FilesFragment : Fragment() {
             toast(R.string.files_write_permission)
             return
         }
+        val folder = entry.kind == FileKind.FOLDER
 
         viewLifecycleOwner.lifecycleScope.launch {
             val result = runCatching {
@@ -378,13 +405,19 @@ class FilesFragment : Fragment() {
             result.onSuccess { deleted ->
                 if (deleted) {
                     prefs.removeResume("file:${entry.path}")
-                    toast(R.string.files_deleted)
+                    toast(if (folder) R.string.files_folder_deleted else R.string.files_deleted)
                 } else {
-                    toast(R.string.files_delete_failed)
+                    toast(
+                        if (folder) R.string.files_folder_delete_failed
+                        else R.string.files_delete_failed
+                    )
                 }
                 load()
             }.onFailure {
-                toast(R.string.files_delete_failed)
+                toast(
+                    if (folder) R.string.files_folder_delete_failed
+                    else R.string.files_delete_failed
+                )
                 load()
             }
         }

@@ -47,27 +47,33 @@ class TorrentPluginService : Service() {
 
     private val handler = object : Handler(Looper.getMainLooper()) {
         override fun handleMessage(message: Message) {
-            when (message.what) {
-                TorrentPluginContract.MSG_STATUS -> reply(message)
+            val target = message.replyTo
+            val what = message.what
+            when (what) {
+                TorrentPluginContract.MSG_STATUS -> runCatching {
+                    executor.execute { reply(target, what) }
+                }
 
-                TorrentPluginContract.MSG_LIBRARY -> reply(message, includeFiles = true)
+                TorrentPluginContract.MSG_LIBRARY -> runCatching {
+                    executor.execute { reply(target, what, includeFiles = true) }
+                }
 
                 TorrentPluginContract.MSG_START -> {
                     startTorrentSession()
-                    reply(message)
+                    reply(target, what)
                 }
 
                 TorrentPluginContract.MSG_STOP -> {
                     serviceError = ""
                     clearStorageError()
                     stopTorrentSessionInternal()
-                    reply(message)
+                    reply(target, what)
                     stopSelf()
                 }
 
                 TorrentPluginContract.MSG_ADD -> {
                     val link = message.data?.getString(TorrentPluginContract.KEY_LINK).orEmpty()
-                    executeCommand(message) { engine.add(link) }
+                    executeCommand(target, what) { engine.add(link) }
                 }
 
                 TorrentPluginContract.MSG_SELECT_FILES -> {
@@ -77,42 +83,44 @@ class TorrentPluginService : Service() {
                         ?.toSet()
                         .orEmpty()
                     val start = message.data?.getBoolean(TorrentPluginContract.KEY_START) ?: true
-                    executeCommand(message) { engine.selectFiles(hash, indexes, start) }
+                    executeCommand(target, what) { engine.selectFiles(hash, indexes, start) }
                 }
 
                 TorrentPluginContract.MSG_PAUSE -> {
                     val hash = message.data?.getString(TorrentPluginContract.KEY_HASH).orEmpty()
-                    executeCommand(message) { engine.pause(hash) }
+                    executeCommand(target, what) { engine.pause(hash) }
                 }
 
                 TorrentPluginContract.MSG_RESUME -> {
                     val hash = message.data?.getString(TorrentPluginContract.KEY_HASH).orEmpty()
-                    executeCommand(message) { engine.resume(hash) }
+                    executeCommand(target, what) { engine.resume(hash) }
                 }
 
                 TorrentPluginContract.MSG_REMOVE -> {
                     val hash = message.data?.getString(TorrentPluginContract.KEY_HASH).orEmpty()
-                    executeCommand(message) { engine.remove(hash) }
+                    executeCommand(target, what) { engine.remove(hash) }
                 }
 
                 TorrentPluginContract.MSG_DELETE_FILES -> {
                     val hash = message.data?.getString(TorrentPluginContract.KEY_HASH).orEmpty()
-                    executeCommand(message) { engine.deleteFiles(hash) }
+                    executeCommand(target, what) { engine.deleteFiles(hash) }
                 }
 
                 TorrentPluginContract.MSG_DELETE_ALL -> {
                     val hash = message.data?.getString(TorrentPluginContract.KEY_HASH).orEmpty()
-                    executeCommand(message) { engine.deleteAll(hash) }
+                    executeCommand(target, what) { engine.deleteAll(hash) }
                 }
 
                 TorrentPluginContract.MSG_RELOAD_STORAGE -> {
                     if (!started) {
-                        reply(message)
+                        reply(target, what)
                     } else {
-                        executor.execute {
-                            engine.stop()
-                            engine.start()
-                            reply(message)
+                        runCatching {
+                            executor.execute {
+                                engine.stop()
+                                engine.start()
+                                reply(target, what)
+                            }
                         }
                     }
                 }
@@ -272,28 +280,31 @@ class TorrentPluginService : Service() {
         return null
     }
 
-    private fun executeCommand(message: Message, command: () -> Unit) {
-        executor.execute {
-            val error = runCatching { command() }.exceptionOrNull()
-            handler.post {
-                reply(message, error?.message)
+    private fun executeCommand(target: Messenger?, what: Int, command: () -> Unit) {
+        runCatching {
+            executor.execute {
+                val error = runCatching { command() }.exceptionOrNull()
+                handler.post {
+                    reply(target, what, error?.message)
+                }
             }
         }
     }
 
     private fun reply(
-        request: Message,
+        target: Messenger?,
+        what: Int,
         error: String? = null,
         includeFiles: Boolean = false
     ) {
-        val target = request.replyTo ?: return
+        if (target == null) return
         val bundle = Bundle().apply {
             putString(TorrentPluginContract.KEY_STATUS, statusJson(includeFiles))
             if (!error.isNullOrBlank()) {
                 putString(TorrentPluginContract.KEY_ERROR, error)
             }
         }
-        val response = Message.obtain(null, request.what).apply {
+        val response = Message.obtain(null, what).apply {
             data = bundle
         }
         runCatching { target.send(response) }

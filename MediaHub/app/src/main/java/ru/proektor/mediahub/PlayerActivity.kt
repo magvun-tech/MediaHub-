@@ -62,6 +62,8 @@ class PlayerActivity : AppCompatActivity() {
     private var saveTracksScheduled = false
     private var tracksDialog: TracksDialog? = null
     private var channelStatus = false
+    private var transient = false
+    private var requestHeaders: Map<String, String> = emptyMap()
     private var reachedReady = false
     private var deadMarked = false
 
@@ -97,6 +99,10 @@ class PlayerActivity : AppCompatActivity() {
         key = intent.getStringExtra(EXTRA_KEY).orEmpty().ifBlank { url }
         folder = folderOf(url)
         channelStatus = intent.getBooleanExtra(EXTRA_CHANNEL_STATUS, false)
+        transient = intent.getBooleanExtra(EXTRA_TRANSIENT, false)
+        requestHeaders = intent.getBundleExtra(EXTRA_HEADERS)?.let { bundle ->
+            bundle.keySet().associateWith { key -> bundle.getString(key).orEmpty() }
+        }.orEmpty()
 
         if (url.isBlank()) {
             finish()
@@ -107,14 +113,17 @@ class PlayerActivity : AppCompatActivity() {
         loading.visibility = View.VISIBLE
 
         val isStream = url.contains("/api/stream")
-        dataSourceFactory = DefaultDataSource.Factory(
-            this,
-            DefaultHttpDataSource.Factory()
-                .setUserAgent("MediaHub/0.1")
-                .setAllowCrossProtocolRedirects(true)
-                .setConnectTimeoutMs(20_000)
-                .setReadTimeoutMs(if (isStream) 45_000 else 40_000)
-        )
+        val httpFactory = DefaultHttpDataSource.Factory()
+            .setUserAgent("MediaHub/0.1")
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(20_000)
+            .setReadTimeoutMs(if (isStream) 45_000 else 40_000)
+
+        if (requestHeaders.isNotEmpty()) {
+            httpFactory.setDefaultRequestProperties(requestHeaders)
+        }
+
+        dataSourceFactory = DefaultDataSource.Factory(this, httpFactory)
 
         playerView.controllerShowTimeoutMs = 3_500
         playerView.setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
@@ -425,7 +434,7 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun applyResume(exoPlayer: ExoPlayer) {
-        if (resumeApplied) return
+        if (resumeApplied || transient) return
         resumeApplied = true
         val position = prefs.resumePosition(key)
         if (position < 5_000) return
@@ -435,6 +444,7 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun savePosition() {
+        if (transient) return
         val exoPlayer = player ?: return
         val position = exoPlayer.currentPosition
         val duration = exoPlayer.duration
@@ -449,6 +459,7 @@ class PlayerActivity : AppCompatActivity() {
                 updatedAt = System.currentTimeMillis()
             )
         )
+        prefs.markWatched(key)
     }
 
     private fun folderOf(url: String): String? {
@@ -565,6 +576,8 @@ class PlayerActivity : AppCompatActivity() {
         const val EXTRA_TITLE = "title"
         const val EXTRA_KEY = "key"
         const val EXTRA_CHANNEL_STATUS = "channel_status"
+        const val EXTRA_HEADERS = "headers"
+        const val EXTRA_TRANSIENT = "transient"
         private const val SEEK_STEP_MS = 10_000L
         private const val MAX_SEEK_STEP_MS = 120_000L
         private const val SEEK_ACCELERATION_REPEATS = 10

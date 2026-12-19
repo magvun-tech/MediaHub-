@@ -19,6 +19,7 @@ class ConfirmDialog(
     private val title: String,
     private val message: String,
     private val confirmLabel: String,
+    private val focusCancel: Boolean = false,
     private val onConfirm: () -> Unit
 ) : Dialog(context, R.style.Theme_MediaHub_Dialog) {
 
@@ -46,7 +47,8 @@ class ConfirmDialog(
 
         findViewById<TextView>(R.id.confirmTitle).text = title
         findViewById<TextView>(R.id.confirmMessage).text = message
-        findViewById<Button>(R.id.confirmCancel).setOnClickListener { dismiss() }
+        val cancel = findViewById<Button>(R.id.confirmCancel)
+        cancel.setOnClickListener { dismiss() }
 
         val confirm = findViewById<Button>(R.id.confirmOk)
         confirm.text = confirmLabel
@@ -54,6 +56,6 @@ class ConfirmDialog(
             dismiss()
             onConfirm()
         }
-        confirm.requestFocus()
+        if (focusCancel) cancel.requestFocus() else confirm.requestFocus()
     }
 }

@@ -44,8 +44,6 @@ import java.io.File
 import java.util.Locale
 import kotlin.math.roundToInt
 
-private const val LARGE_TORRENT_BYTES = 10L * 1024 * 1024 * 1024
-
 class TorrentsFragment : Fragment() {
 
     private lateinit var prefs: Prefs
@@ -100,7 +98,7 @@ class TorrentsFragment : Fragment() {
     private var downloadsFolder: File? = null
     private var lastSavePath = ""
     private var records: List<TorrentDownloads.TorrentRecord> = emptyList()
-    private val fileCache = HashMap<String, List<TorrentDownloads.TorrentFile>>()
+    private val fileCache = sharedFileCache
     private var lastLibraryRequest = 0L
     private var libraryLoading = false
     private var diskEntries: List<TorrentDownloads.DiskEntry> = emptyList()
@@ -111,6 +109,8 @@ class TorrentsFragment : Fragment() {
     private var renderSignature = ""
     private var pendingRender = false
     private var focusedKey: String? = null
+    private var watchedKeys: Set<String> = emptySet()
+    private var statusLoaded = false
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -171,6 +171,12 @@ class TorrentsFragment : Fragment() {
         selectStart = view.findViewById(R.id.selectStart)
         selectClose = view.findViewById(R.id.selectClose)
 
+        pluginInstalled = client.installed
+        if (pluginInstalled && cachedStatus == null) {
+            empty.visibility = View.GONE
+            libraryState.text = getString(R.string.torrents_connecting)
+        }
+
         toggle.setOnClickListener { toggleMode() }
         openFolder.setOnClickListener { openDownloadsFolder() }
         permission.setOnClickListener {
@@ -198,15 +204,9 @@ class TorrentsFragment : Fragment() {
             viewLifecycleOwner,
             object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
-                    when {
-                        selectSheet.visibility == View.VISIBLE -> hideSelectSheet()
-                        groupSheet.visibility == View.VISIBLE -> hideGroupSheet()
-                        sheet.visibility == View.VISIBLE -> hideSheet()
-                        else -> {
-                            isEnabled = false
-                            requireActivity().onBackPressedDispatcher.onBackPressed()
-                        }
-                    }
+                    if (dismissModal()) return
+                    isEnabled = false
+                    requireActivity().onBackPressedDispatcher.onBackPressed()
                 }
             }
         )
@@ -221,7 +221,7 @@ class TorrentsFragment : Fragment() {
                         maybeReconnect()
                     }
                     if (tick % 2 == 0) {
-                        refreshLibrary(scanDisk = tick % 5 == 0)
+                        refreshLibrary(scanDisk = tick % 30 == 0)
                     }
                     if (tick % 5 == 0) {
                         client.requestLibrary()
@@ -238,6 +238,7 @@ class TorrentsFragment : Fragment() {
         pluginInstalled = client.installed
         lastBindAttempt = SystemClock.elapsedRealtime()
         if (pluginInstalled) {
+            cachedStatus?.let { renderStatus(it, null) }
             if (!client.connect {
                     client.requestStatus()
                     client.requestLibrary()
@@ -263,6 +264,7 @@ class TorrentsFragment : Fragment() {
                 client.requestLibrary()
             }
         }
+        focusLastGroupPart()
     }
 
     override fun onStop() {
@@ -347,7 +349,12 @@ class TorrentsFragment : Fragment() {
         }
 
         records = TorrentDownloads.parseTorrents(json, fileCache)
+        cachedStatus = raw
+        statusLoaded = true
         renderHeader(json, pluginError)
+        if (!pluginError.isNullOrBlank()) {
+            toast(R.string.torrents_error, pluginError)
+        }
         requestMissingLibraries(json)
         refreshLibrary(scanDisk = false)
     }
@@ -447,6 +454,7 @@ class TorrentsFragment : Fragment() {
 
     private fun refreshLibrary(scanDisk: Boolean) {
         if (libraryLoading || !isAdded) return
+        if (pluginInstalled && !statusLoaded) return
         libraryLoading = true
         val context = requireContext().applicationContext
         val currentRecords = records
@@ -455,9 +463,10 @@ class TorrentsFragment : Fragment() {
             val result = withContext(Dispatchers.IO) {
                 val roots = TorrentDownloads.roots(context, preferred, currentRecords)
                 val rootSignature = roots.joinToString("|") { it.absolutePath }
+                val skipPaths = TorrentDownloads.claimedPaths(currentRecords, preferred)
                 val disk = if (scanDisk || !diskLoaded || rootSignature != diskRootSignature) {
                     TorrentDownloads.mergeDisk(
-                        roots.flatMap { root -> TorrentDownloads.scan(context, root) }
+                        roots.flatMap { root -> TorrentDownloads.scan(context, root, skipPaths) }
                     )
                 } else {
                     diskEntries
@@ -515,6 +524,8 @@ class TorrentsFragment : Fragment() {
                 it.location,
                 it.error,
                 it.downloadRate,
+                it.seeds,
+                it.peers,
                 it.awaitingSelection
             ).joinToString(":")
         }
@@ -611,17 +622,33 @@ class TorrentsFragment : Fragment() {
         progress.progress = (item.progress * 1000).roundToInt().coerceIn(0, 1000)
 
         val note = row.findViewById<TextView>(R.id.note)
-        val noteText = when {
-            item.awaitingSelection -> getString(R.string.torrents_awaiting_selection)
-            item.size >= LARGE_TORRENT_BYTES &&
-                item.state != DownloadState.READY &&
-                item.state != DownloadState.FILE_ONLY ->
-                getString(R.string.torrents_large_warning, formatSize(item.size))
-            else -> ""
+        val noteText = if (item.awaitingSelection) {
+            getString(R.string.torrents_awaiting_selection)
+        } else {
+            ""
         }
         note.visibility = if (noteText.isBlank()) View.GONE else View.VISIBLE
         note.text = noteText
         return row
+    }
+
+    fun dismissModal(): Boolean {
+        if (!::selectSheet.isInitialized) return false
+        return when {
+            selectSheet.visibility == View.VISIBLE -> {
+                hideSelectSheet()
+                true
+            }
+            groupSheet.visibility == View.VISIBLE -> {
+                hideGroupSheet()
+                true
+            }
+            sheet.visibility == View.VISIBLE -> {
+                hideSheet()
+                true
+            }
+            else -> false
+        }
     }
 
     private fun iconFor(item: DownloadItem): Int = when (item.state) {
@@ -659,6 +686,14 @@ class TorrentsFragment : Fragment() {
                 else -> formatSize(wanted).takeIf { it.isNotBlank() }?.let(parts::add)
             }
             rate(item.downloadRate).takeIf { it.isNotBlank() }?.let(parts::add)
+            if (
+                item.state == DownloadState.DOWNLOADING ||
+                item.state == DownloadState.WAITING ||
+                item.state == DownloadState.CHECKING ||
+                item.state == DownloadState.METADATA
+            ) {
+                parts += getString(R.string.torrents_peers, item.seeds, item.peers)
+            }
         }
 
         kindLabel(item).takeIf { it.isNotBlank() }?.let(parts::add)
@@ -946,6 +981,7 @@ class TorrentsFragment : Fragment() {
         groupTitle.text = item.title
         groupMeta.text = itemMeta(item)
         groupList.removeAllViews()
+        refreshWatchedKeys()
 
         item.parts.forEach { part ->
             groupList.addView(createGroupRow(item, part))
@@ -957,8 +993,21 @@ class TorrentsFragment : Fragment() {
         groupSheet.visibility = View.VISIBLE
         groupSheet.post {
             if (groupSheet.visibility != View.VISIBLE) return@post
-            val target = groupList.getChildAt(0) ?: groupClose
+            val target = groupList.findViewWithTag<View>(prefs.lastPart(item.key))
+                ?: groupList.getChildAt(0)
+                ?: groupClose
             target.requestFocusFromTouch()
+        }
+    }
+
+    private fun focusLastGroupPart() {
+        if (!::groupSheet.isInitialized || groupSheet.visibility != View.VISIBLE) return
+        val item = items.firstOrNull { it.key == focusedKey } ?: return
+        val path = prefs.lastPart(item.key)
+        if (path.isBlank()) return
+        groupSheet.post {
+            if (groupSheet.visibility != View.VISIBLE) return@post
+            groupList.findViewWithTag<View>(path)?.requestFocusFromTouch()
         }
     }
 
@@ -995,6 +1044,8 @@ class TorrentsFragment : Fragment() {
         )
         row.findViewById<TextView>(R.id.name).text = part.title
         row.findViewById<TextView>(R.id.meta).text = partMeta(item, part)
+        row.findViewById<ImageView>(R.id.watched).visibility =
+            if (isPartWatched(item, part)) View.VISIBLE else View.GONE
 
         val progress = row.findViewById<ProgressBar>(R.id.progress)
         val showProgress = !part.present && part.size > 0L
@@ -1003,16 +1054,8 @@ class TorrentsFragment : Fragment() {
 
         row.setOnClickListener {
             when {
-                part.present -> {
-                    playPart(item, part)
-                    hideGroupSheet()
-                }
-
-                canStream -> {
-                    streamPart(item, part)
-                    hideGroupSheet()
-                }
-
+                part.present -> playPart(item, part)
+                canStream -> streamPart(item, part)
                 else -> Toast.makeText(
                     requireContext(),
                     R.string.torrents_no_files,
@@ -1021,6 +1064,17 @@ class TorrentsFragment : Fragment() {
             }
         }
         return row
+    }
+
+    private fun refreshWatchedKeys() {
+        watchedKeys = prefs.watchedVideos()
+    }
+
+    private fun isPartWatched(item: DownloadItem, part: TorrentDownloads.Part): Boolean {
+        if ("file:${part.path}" in watchedKeys) return true
+        val hash = item.hash ?: return false
+        if (part.index < 0) return false
+        return TorrentStream.key(hash, part.index) in watchedKeys
     }
 
     private fun partMeta(item: DownloadItem, part: TorrentDownloads.Part): String {
@@ -1054,9 +1108,12 @@ class TorrentsFragment : Fragment() {
         val item = items.firstOrNull { it.key == focusedKey } ?: return
         groupTitle.text = item.title
         groupMeta.text = itemMeta(item)
+        refreshWatchedKeys()
         item.parts.forEach { part ->
             val row = groupList.findViewWithTag<View>(part.path) ?: return@forEach
             row.findViewById<TextView>(R.id.meta).text = partMeta(item, part)
+            row.findViewById<ImageView>(R.id.watched).visibility =
+                if (isPartWatched(item, part)) View.VISIBLE else View.GONE
             row.findViewById<ImageView>(R.id.icon).setImageResource(
                 if (part.present || streamPartAvailable(item, part)) {
                     R.drawable.ic_play
@@ -1276,6 +1333,7 @@ class TorrentsFragment : Fragment() {
             toast(R.string.torrents_stream_unavailable)
             return
         }
+        prefs.saveLastPart(item.key, part.path)
         val title = if (item.parts.size == 1) item.title else part.title
         startActivity(
             Intent(requireContext(), PlayerActivity::class.java)
@@ -1292,6 +1350,7 @@ class TorrentsFragment : Fragment() {
             refreshLibrary(scanDisk = true)
             return
         }
+        prefs.saveLastPart(item.key, part.path)
         val title = if (item.parts.size == 1) item.title else part.title
         startActivity(
             Intent(requireContext(), PlayerActivity::class.java)
@@ -1332,7 +1391,8 @@ class TorrentsFragment : Fragment() {
                 R.string.torrents_delete_files_message,
                 formatSize(item.size).ifBlank { getString(R.string.torrents_video) }
             ),
-            getString(R.string.torrents_delete_files)
+            getString(R.string.torrents_delete_files),
+            focusCancel = true
         ) {
             if (ensureConnected()) {
                 client.deleteFiles(hash)
@@ -1348,7 +1408,8 @@ class TorrentsFragment : Fragment() {
             requireContext(),
             getString(R.string.torrents_forget_title),
             getString(R.string.torrents_forget_message),
-            getString(R.string.torrents_forget)
+            getString(R.string.torrents_forget),
+            focusCancel = true
         ) {
             if (ensureConnected()) {
                 client.remove(hash)
@@ -1367,7 +1428,8 @@ class TorrentsFragment : Fragment() {
                 R.string.torrents_delete_all_message,
                 formatSize(item.size).ifBlank { getString(R.string.torrents_video) }
             ),
-            getString(R.string.torrents_delete_all)
+            getString(R.string.torrents_delete_all),
+            focusCancel = true
         ) {
             if (ensureConnected()) {
                 client.deleteAll(hash)
@@ -1385,7 +1447,8 @@ class TorrentsFragment : Fragment() {
             getString(R.string.torrents_delete_file_message, item.title),
             getString(
                 if (isDirectory) R.string.torrents_delete_folder else R.string.torrents_delete_file
-            )
+            ),
+            focusCancel = true
         ) {
             deleteDisk(item)
         }.show()
@@ -1405,6 +1468,12 @@ class TorrentsFragment : Fragment() {
             if (deleted) {
                 prefs.removeResume("file:${item.path}")
                 item.parts.forEach { prefs.removeResume("file:${it.path}") }
+                prefs.removeWatched(
+                    buildList {
+                        add("file:${item.path}")
+                        item.parts.forEach { add("file:${it.path}") }
+                    }
+                )
                 toast(R.string.torrents_deleted)
                 refreshLibrary(scanDisk = true)
             } else {
@@ -1494,6 +1563,7 @@ class TorrentsFragment : Fragment() {
         setText(warning, "")
         setText(error, "")
         records = emptyList()
+        cachedStatus = null
         fileCache.clear()
     }
 
@@ -1534,4 +1604,9 @@ class TorrentsFragment : Fragment() {
         val items: List<DownloadItem>,
         val rootSignature: String
     )
+
+    private companion object {
+        private var cachedStatus: String? = null
+        private val sharedFileCache = HashMap<String, List<TorrentDownloads.TorrentFile>>()
+    }
 }

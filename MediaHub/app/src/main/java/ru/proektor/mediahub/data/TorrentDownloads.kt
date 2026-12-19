@@ -138,15 +138,35 @@ object TorrentDownloads {
         )
     }
 
-    fun scan(context: Context, folder: File): List<DiskEntry> {
+    fun scan(
+        context: Context,
+        folder: File,
+        skipPaths: Set<String> = emptySet()
+    ): List<DiskEntry> {
         val children = folder.listFiles() ?: return emptyList()
         return children.asSequence()
             .filter { !it.name.startsWith(".") }
+            .filterNot { it.isFile && canonical(it) in skipPaths }
             .mapNotNull { child ->
-                if (child.isDirectory) folderEntry(context, child) else fileEntry(context, child)
+                if (child.isDirectory) {
+                    folderEntry(context, child, skipPaths)
+                } else {
+                    fileEntry(context, child)
+                }
             }
             .sortedWith(compareByDescending<DiskEntry> { it.modified }.thenBy { it.title.lowercase() })
             .toList()
+    }
+
+    fun claimedPaths(records: List<TorrentRecord>, preferred: String?): Set<String> {
+        val paths = HashSet<String>()
+        records.forEach { record ->
+            val savePath = record.savePath.ifBlank { preferred.orEmpty() }
+            record.files.forEach { file ->
+                paths += canonical(absolute(savePath, file.path))
+            }
+        }
+        return paths
     }
 
     fun parseTorrents(
@@ -217,6 +237,11 @@ object TorrentDownloads {
         records.forEach { record ->
             val savePath = record.savePath.ifBlank { preferred.orEmpty() }
             val expected = record.files
+            if (expected.isEmpty() && record.metadata) {
+                val guessed = canonical(File(savePath, record.name))
+                claimedFiles += guessed
+                claimedRoots += guessed
+            }
             val videoFiles = expected.filter {
                 FileBrowser.isPlayable(File(it.path).name)
             }
@@ -438,9 +463,13 @@ object TorrentDownloads {
         )
     }
 
-    private fun folderEntry(context: Context, directory: File): DiskEntry? {
+    private fun folderEntry(
+        context: Context,
+        directory: File,
+        skipPaths: Set<String> = emptySet()
+    ): DiskEntry? {
         val stats = Stats()
-        collect(directory, 0, stats)
+        collect(directory, 0, stats, skipPaths)
         if (stats.videos.isEmpty()) return null
 
         val parts = sortParts(stats.videos.map { file ->
@@ -535,14 +564,20 @@ object TorrentDownloads {
         val videos = ArrayList<File>()
     }
 
-    private fun collect(directory: File, depth: Int, stats: Stats) {
+    private fun collect(
+        directory: File,
+        depth: Int,
+        stats: Stats,
+        skipPaths: Set<String>
+    ) {
         if (depth > 3 || stats.videos.size > 5000) return
         val children = directory.listFiles() ?: return
         for (child in children) {
             if (child.name.startsWith(".")) continue
             if (child.isDirectory) {
-                collect(child, depth + 1, stats)
+                collect(child, depth + 1, stats, skipPaths)
             } else {
+                if (child.isFile && canonical(child) in skipPaths) continue
                 stats.size += child.length()
                 stats.modified = maxOf(stats.modified, child.lastModified())
                 if (FileBrowser.isPlayable(child.name)) stats.videos += child

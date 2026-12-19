@@ -13,6 +13,7 @@ class Prefs(context: Context) {
         migratePlaylists()
         dropRetiredPlaylists()
         migrateBackground()
+        migrateTabs()
     }
 
     var playlists: List<Playlist>
@@ -365,8 +366,90 @@ class Prefs(context: Context) {
         sp.edit().putString("resume", array.toString()).apply()
     }
 
+    fun watchedVideos(): Set<String> = watchedList().toSet()
+
+    private fun watchedList(): List<String> {
+        val raw = sp.getString(KEY_WATCHED, "").orEmpty()
+        if (raw.isBlank()) return emptyList()
+        return runCatching {
+            val array = JSONArray(raw)
+            buildList {
+                for (i in 0 until array.length()) {
+                    val key = array.optString(i)
+                    if (key.isNotBlank()) add(key)
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun markWatched(key: String) {
+        if (key.isBlank()) return
+        val current = watchedList().toMutableList()
+        if (current.lastOrNull() == key) return
+        current.remove(key)
+        current.add(key)
+        while (current.size > MAX_WATCHED_VIDEOS) current.removeAt(0)
+        saveWatched(current)
+    }
+
+    fun removeWatched(keys: Collection<String>) {
+        if (keys.isEmpty()) return
+        val current = watchedList()
+        val kept = current.filterNot { it in keys }
+        if (kept.size == current.size) return
+        saveWatched(kept)
+    }
+
+    private fun saveWatched(keys: Collection<String>) {
+        val array = JSONArray()
+        keys.forEach { array.put(it) }
+        sp.edit().putString(KEY_WATCHED, array.toString()).apply()
+    }
+
+    fun lastPart(itemKey: String): String =
+        lastPartsJson().optJSONObject(itemKey)?.optString("path").orEmpty()
+
+    fun saveLastPart(itemKey: String, path: String) {
+        if (itemKey.isBlank() || path.isBlank()) return
+        val root = lastPartsJson()
+        if (root.optJSONObject(itemKey)?.optString("path") == path) return
+
+        root.put(
+            itemKey,
+            JSONObject()
+                .put("path", path)
+                .put("updatedAt", System.currentTimeMillis())
+        )
+
+        if (root.length() > MAX_LAST_PARTS) {
+            root.keys().asSequence()
+                .map { key -> key to (root.optJSONObject(key)?.optLong("updatedAt") ?: 0L) }
+                .sortedByDescending { it.second }
+                .drop(MAX_LAST_PARTS)
+                .forEach { root.remove(it.first) }
+        }
+
+        sp.edit().putString(KEY_LAST_PARTS, root.toString()).apply()
+    }
+
+    private fun lastPartsJson(): JSONObject {
+        val raw = sp.getString(KEY_LAST_PARTS, "").orEmpty()
+        if (raw.isBlank()) return JSONObject()
+        return runCatching { JSONObject(raw) }.getOrDefault(JSONObject())
+    }
+
     fun clearHistory() {
-        sp.edit().remove("resume").apply()
+        sp.edit().remove("resume").remove(KEY_WATCHED).remove(KEY_LAST_PARTS).apply()
+    }
+
+    private fun migrateTabs() {
+        if (sp.getBoolean(KEY_TABS_ONLINE, false)) return
+
+        val index = sp.getInt(KEY_LAST_TAB, 0)
+        if (index >= 2) {
+            sp.edit().putInt(KEY_LAST_TAB, index + 1).apply()
+        }
+        sp.edit().putBoolean(KEY_TABS_ONLINE, true).apply()
     }
 
     private fun migrateBackground() {
@@ -436,6 +519,7 @@ class Prefs(context: Context) {
         const val KEY_BACKGROUND_STYLE = "background_style"
         private const val KEY_LEGACY_BACKGROUND_THEME = "background_theme"
         private const val KEY_LAST_TAB = "last_tab"
+        private const val KEY_TABS_ONLINE = "tabs_online"
         private const val KEY_LAST_IPTV_SOURCE = "last_iptv_source"
         private const val KEY_LAST_IPTV_CATEGORY = "last_iptv_category"
         private const val KEY_LAST_SETTINGS_SECTION = "last_settings_section"
@@ -447,5 +531,9 @@ class Prefs(context: Context) {
         private const val MAX_TRACK_FOLDERS = 200
         private const val KEY_DEAD_CHANNELS = "dead_channels"
         private const val MAX_DEAD_CHANNELS = 3000
+        private const val KEY_WATCHED = "watched_videos"
+        private const val MAX_WATCHED_VIDEOS = 2000
+        private const val KEY_LAST_PARTS = "last_parts"
+        private const val MAX_LAST_PARTS = 300
     }
 }

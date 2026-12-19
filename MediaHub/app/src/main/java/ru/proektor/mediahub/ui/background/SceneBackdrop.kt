@@ -23,6 +23,18 @@ internal class SceneBackdrop {
         const val MOON_HIGHLIGHT = 0xFFF8F8F8.toInt()
         const val MOON_GLOW = 0xFF9878F8.toInt()
         const val MOON_SHADOW = 0xFF281060.toInt()
+        const val SUN_LAYER_X = 90
+        const val SUN_LAYER_Y = 96
+        const val SUN_LAYER_W = 241
+        const val SUN_LAYER_H = 20
+        const val MOON_HALO = SceneRenderer.MOON_R + 7
+        const val MOON_LAYER_SIZE = MOON_HALO * 2 + 1
+        const val MOON_LAYER_X = SceneRenderer.MOON_X - MOON_HALO
+        const val MOON_LAYER_Y = SceneRenderer.MOON_Y - MOON_HALO
+        const val MOON_PATH_X = SceneRenderer.MOON_X - 18
+        const val MOON_PATH_Y = 118
+        const val MOON_PATH_W = 37
+        const val MOON_PATH_H = SEA_BOTTOM - MOON_PATH_Y
         val BAYER = intArrayOf(
             0, 8, 2, 10,
             12, 4, 14, 6,
@@ -45,8 +57,14 @@ internal class SceneBackdrop {
         isDither = false
     }
 
+    data class Layer(val bitmap: Bitmap, val x: Int, val y: Int)
+
+    data class MoonLayers(val moon: Layer, val path: Layer)
+
     private val cache = HashMap<BackgroundTheme, Bitmap>()
-    private var cachePhase = -1
+    private val sunLayers = HashMap<BackgroundTheme, Layer>()
+    private var moonStep = -1
+    private var moonLayers: MoonLayers? = null
 
     private var palmMask: BooleanArray? = null
 
@@ -61,12 +79,7 @@ internal class SceneBackdrop {
         return mask
     }
 
-    fun bitmap(theme: BackgroundTheme, moonPhase: Float): Bitmap {
-        val phaseStep = MoonPhase.step(moonPhase)
-        if (phaseStep != cachePhase) {
-            cache.clear()
-            cachePhase = phaseStep
-        }
+    fun bitmap(theme: BackgroundTheme): Bitmap {
         cache[theme]?.let { return it }
 
         val scene = if (theme == BackgroundTheme.DANDY_DAWN ||
@@ -81,22 +94,81 @@ internal class SceneBackdrop {
         val colors = SceneColors.of(scene)
         val bitmap = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
-        drawSky(canvas, scene, colors, moonPhase)
+        drawSky(canvas, scene, colors)
         drawSea(canvas, colors)
-        if (scene == BackgroundTheme.DANDY_NIGHT) {
-            drawMoonPath(canvas, moonPhase)
-        }
         drawBeach(canvas, colors)
         drawPalms(canvas, colors)
         cache[theme] = bitmap
         return bitmap
     }
 
+    fun sunLayer(theme: BackgroundTheme): Layer? {
+        if (theme != BackgroundTheme.DANDY_DAWN && theme != BackgroundTheme.DANDY_SUNSET) {
+            return null
+        }
+        sunLayers[theme]?.let { return it }
+        val bitmap = Bitmap.createBitmap(SUN_LAYER_W, SUN_LAYER_H, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.translate(-SUN_LAYER_X.toFloat(), -SUN_LAYER_Y.toFloat())
+        drawSunsetGlow(canvas, SceneColors.of(theme))
+        maskPalms(bitmap, SUN_LAYER_X, SUN_LAYER_Y)
+        return Layer(bitmap, SUN_LAYER_X, SUN_LAYER_Y).also { sunLayers[theme] = it }
+    }
+
+    fun moonLayers(phase: Float): MoonLayers {
+        val step = MoonPhase.step(phase)
+        if (step != moonStep || moonLayers == null) {
+            moonStep = step
+            moonLayers = MoonLayers(buildMoonLayer(phase), buildMoonPathLayer(phase))
+        }
+        return moonLayers!!
+    }
+
+    private fun buildMoonLayer(phase: Float): Layer {
+        val bitmap = Bitmap.createBitmap(MOON_LAYER_SIZE, MOON_LAYER_SIZE, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.translate(-MOON_LAYER_X.toFloat(), -MOON_LAYER_Y.toFloat())
+        drawMoon(canvas, phase)
+        maskPalms(bitmap, MOON_LAYER_X, MOON_LAYER_Y)
+        return Layer(bitmap, MOON_LAYER_X, MOON_LAYER_Y)
+    }
+
+    private fun buildMoonPathLayer(phase: Float): Layer {
+        val bitmap = Bitmap.createBitmap(MOON_PATH_W, MOON_PATH_H, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.translate(-MOON_PATH_X.toFloat(), -MOON_PATH_Y.toFloat())
+        drawMoonPath(canvas, phase)
+        maskPalms(bitmap, MOON_PATH_X, MOON_PATH_Y)
+        return Layer(bitmap, MOON_PATH_X, MOON_PATH_Y)
+    }
+
+    private fun maskPalms(bitmap: Bitmap, left: Int, top: Int) {
+        val mask = palmsMask()
+        val width = bitmap.width
+        val height = bitmap.height
+        val pixels = IntArray(width * height)
+        bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+        var changed = false
+        for (row in 0 until height) {
+            val gy = top + row
+            if (gy !in 0 until H) continue
+            val maskRow = gy * W
+            val rowStart = row * width
+            for (col in 0 until width) {
+                val gx = left + col
+                if (gx in 0 until W && mask[maskRow + gx]) {
+                    pixels[rowStart + col] = 0
+                    changed = true
+                }
+            }
+        }
+        if (changed) bitmap.setPixels(pixels, 0, width, 0, 0, width, height)
+    }
+
     private fun drawSky(
         canvas: Canvas,
         theme: BackgroundTheme,
-        colors: SceneColors,
-        moonPhase: Float
+        colors: SceneColors
     ) {
         if (theme == BackgroundTheme.DANDY_DAY) {
             rect(canvas, 0, 0, W, HORIZON, colors.skyTop)
@@ -116,12 +188,6 @@ internal class SceneBackdrop {
                     colors.skyLow, colors.skyLow
                 )
             )
-        }
-        if (theme == BackgroundTheme.DANDY_SUNSET || theme == BackgroundTheme.DANDY_DAWN) {
-            drawSunsetGlow(canvas, colors)
-        }
-        if (theme == BackgroundTheme.DANDY_NIGHT) {
-            drawMoon(canvas, moonPhase)
         }
     }
 

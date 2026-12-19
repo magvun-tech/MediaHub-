@@ -27,6 +27,7 @@ import ru.proektor.mediahub.data.BackgroundStyle
 import ru.proektor.mediahub.data.BackgroundTheme
 import ru.proektor.mediahub.data.BeachActivity
 import ru.proektor.mediahub.data.Prefs
+import ru.proektor.mediahub.online.OnlineFragment
 import ru.proektor.mediahub.ui.AppTheme
 import ru.proektor.mediahub.ui.AppsFragment
 import ru.proektor.mediahub.ui.FilesFragment
@@ -46,6 +47,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var contentRoot: View
     private var currentTab = 0
     private var pendingFolder: String? = null
+    private var folderReturnTab: Int? = null
     private var style = BackgroundStyle.BEACH
     private var scene = BackgroundTheme.DARK
     private var activity = BeachActivity.KITE
@@ -105,6 +107,7 @@ class MainActivity : AppCompatActivity() {
         tabs = listOf(
             findViewById(R.id.tabHome),
             findViewById(R.id.tabTv),
+            findViewById(R.id.tabOnline),
             findViewById(R.id.tabFiles),
             findViewById(R.id.tabTorrents),
             findViewById(R.id.tabApps),
@@ -112,14 +115,20 @@ class MainActivity : AppCompatActivity() {
         )
 
         tabs.forEachIndexed { index, tab ->
-            tab.setOnClickListener { showTab(index) }
+            tab.setOnClickListener {
+                folderReturnTab = null
+                showTab(index)
+            }
         }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (currentTab != 0) {
-                    showTab(0)
-                    tabs[0].requestFocus()
+                val current = supportFragmentManager.findFragmentById(R.id.container)
+                if (current is TorrentsFragment && current.dismissModal()) return
+                if (currentTab == TAB_FILES && returnFromFolder()) return
+                if (currentTab != TAB_HOME) {
+                    showTab(TAB_HOME)
+                    tabs[TAB_HOME].requestFocus()
                 } else {
                     finish()
                 }
@@ -175,13 +184,33 @@ class MainActivity : AppCompatActivity() {
     }
 
     fun openTab(index: Int) {
+        folderReturnTab = null
         showTab(index)
         tabs.getOrNull(index)?.requestFocus()
     }
 
     fun openFolder(path: String) {
+        val origin = currentTab
         pendingFolder = path
-        openTab(TAB_FILES)
+        showTab(TAB_FILES)
+        folderReturnTab = if (origin == TAB_FILES) null else origin
+    }
+
+    fun returnFromFolder(): Boolean {
+        val origin = folderReturnTab ?: return false
+        folderReturnTab = null
+        showTab(origin)
+        tabs.getOrNull(origin)?.requestFocus()
+        return true
+    }
+
+    fun showScreensaver() {
+        if (screensaverOn || isModalFocus(currentFocus)) return
+        idleHandler.removeCallbacks(idleRunnable)
+        showScreensaverUi()
+        if (!prefs.backgroundEnabled) {
+            prefs.backgroundEnabled = true
+        }
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -243,11 +272,12 @@ class MainActivity : AppCompatActivity() {
         }
 
         val fragment: Fragment = when (safeIndex) {
-            0 -> HomeFragment()
-            1 -> IptvFragment()
+            TAB_HOME -> HomeFragment()
+            TAB_TV -> IptvFragment()
+            TAB_ONLINE -> OnlineFragment()
             TAB_FILES -> FilesFragment.newInstance(pendingFolder)
-            3 -> TorrentsFragment()
-            4 -> AppsFragment()
+            TAB_TORRENTS -> TorrentsFragment()
+            TAB_APPS -> AppsFragment()
             else -> SettingsFragment()
         }
         pendingFolder = null
@@ -262,12 +292,13 @@ class MainActivity : AppCompatActivity() {
         if (intent == null || !BuildConfig.DEBUG) return
 
         when (intent.getStringExtra(EXTRA_TAB)?.lowercase()) {
-            "home" -> openTab(0)
-            "tv", "iptv" -> openTab(1)
+            "home" -> openTab(TAB_HOME)
+            "tv", "iptv" -> openTab(TAB_TV)
+            "online" -> openTab(TAB_ONLINE)
             "files" -> openTab(TAB_FILES)
             "torrents" -> openTab(TAB_TORRENTS)
-            "apps" -> openTab(4)
-            "settings" -> openTab(5)
+            "apps" -> openTab(TAB_APPS)
+            "settings" -> openTab(TAB_SETTINGS)
         }
 
         val folder = intent.getStringExtra(EXTRA_FOLDER)
@@ -456,6 +487,10 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
+        showScreensaverUi()
+    }
+
+    private fun showScreensaverUi() {
         focusBeforeIdle = currentFocus
         screensaverOn = true
         idleTimeoutMs = IDLE_MS
@@ -535,8 +570,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     companion object {
-        const val TAB_FILES = 2
-        const val TAB_TORRENTS = 3
+        const val TAB_HOME = 0
+        const val TAB_TV = 1
+        const val TAB_ONLINE = 2
+        const val TAB_FILES = 3
+        const val TAB_TORRENTS = 4
+        const val TAB_APPS = 5
+        const val TAB_SETTINGS = 6
         private const val KEY_TAB = "main_tab"
         private const val EXTRA_TAB = "mediahub.tab"
         private const val EXTRA_FOLDER = "mediahub.folder"

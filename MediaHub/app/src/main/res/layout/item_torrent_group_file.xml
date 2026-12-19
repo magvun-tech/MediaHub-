@@ -58,4 +58,15 @@
             android:progressTint="@color/accent"
             android:visibility="gone" />
     </LinearLayout>
+
+    <ImageView
+        android:id="@+id/watched"
+        android:layout_width="18dp"
+        android:layout_height="18dp"
+        android:layout_marginStart="10dp"
+        android:contentDescription="@string/torrents_watched"
+        android:scaleType="centerInside"
+        android:src="@drawable/ic_check"
+        android:tint="@color/accent"
+        android:visibility="gone" />
 </LinearLayout>

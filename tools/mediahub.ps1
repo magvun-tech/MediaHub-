@@ -273,9 +273,10 @@ MediaHub CLI — сборка, установка и проверка на пр�
   devices      список ADB-устройств
   connect      подключиться к устройству из конфига
   status       состояние устройства и приложения
-  tab <name>   открыть вкладку: home, tv, files, torrents, apps, settings
+  tab <name>   открыть вкладку: home, tv, online, files, torrents, apps, settings
   torrent <op>  плагин торрентов: status, start, stop, add, add-file, pause,
-               resume, retry, delete-files, remove, delete-all, files
+               resume, retry, delete-files, remove, delete-all, files,
+               alternatives
   folder <path> открыть папку в разделе Файлы
   play <uri>   открыть плеер; play -Resume — первый элемент «Продолжить»
   activity     текущая Activity; -Expect MainActivity
@@ -1669,14 +1670,15 @@ function Get-TabInfo {
         "home" = [pscustomobject]@{ Name = "home"; Index = 0; Id = "ru.proektor.mediahub:id/tabHome" }
         "tv" = [pscustomobject]@{ Name = "tv"; Index = 1; Id = "ru.proektor.mediahub:id/tabTv" }
         "iptv" = [pscustomobject]@{ Name = "tv"; Index = 1; Id = "ru.proektor.mediahub:id/tabTv" }
-        "files" = [pscustomobject]@{ Name = "files"; Index = 2; Id = "ru.proektor.mediahub:id/tabFiles" }
-        "torrents" = [pscustomobject]@{ Name = "torrents"; Index = 3; Id = "ru.proektor.mediahub:id/tabTorrents" }
-        "apps" = [pscustomobject]@{ Name = "apps"; Index = 4; Id = "ru.proektor.mediahub:id/tabApps" }
-        "settings" = [pscustomobject]@{ Name = "settings"; Index = 5; Id = "ru.proektor.mediahub:id/tabSettings" }
+        "online" = [pscustomobject]@{ Name = "online"; Index = 2; Id = "ru.proektor.mediahub:id/tabOnline" }
+        "files" = [pscustomobject]@{ Name = "files"; Index = 3; Id = "ru.proektor.mediahub:id/tabFiles" }
+        "torrents" = [pscustomobject]@{ Name = "torrents"; Index = 4; Id = "ru.proektor.mediahub:id/tabTorrents" }
+        "apps" = [pscustomobject]@{ Name = "apps"; Index = 5; Id = "ru.proektor.mediahub:id/tabApps" }
+        "settings" = [pscustomobject]@{ Name = "settings"; Index = 6; Id = "ru.proektor.mediahub:id/tabSettings" }
     }
     $key = $Name.ToLowerInvariant()
     if (-not $map.ContainsKey($key)) {
-        throw ("Неизвестная вкладка: " + $Name + ". Доступно: home, tv, files, torrents, apps, settings.")
+        throw ("Неизвестная вкладка: " + $Name + ". Доступно: home, tv, online, files, torrents, apps, settings.")
     }
     return $map[$key]
 }
@@ -1955,7 +1957,7 @@ function Get-PrefsState {
     }
 
     if ($state.Contains("tabIndex")) {
-        $tabNames = @("home", "tv", "files", "torrents", "apps", "settings")
+        $tabNames = @("home", "tv", "online", "files", "torrents", "apps", "settings")
         $tabIndex = [int]$state["tabIndex"]
         if ($tabIndex -ge 0 -and $tabIndex -lt $tabNames.Count) {
             $state["tab"] = $tabNames[$tabIndex]
@@ -3441,7 +3443,7 @@ try {
             $deviceInfo = Resolve-Device -Adb $tools.Adb -Config $script:Config -Requested $(if ($Device) { $Device } elseif ($env:MEDIAHUB_DEVICE) { $env:MEDIAHUB_DEVICE } else { $script:Config.device }) -TimeoutSec $ConnectTimeoutSec
             $script:Result["device"] = $deviceInfo.serial
             if ([string]::IsNullOrWhiteSpace($Sequence)) {
-                throw "Укажите вкладку: tab home|tv|files|torrents|apps|settings"
+                throw "Укажите вкладку: tab home|tv|online|files|torrents|apps|settings"
             }
             $waitMs = if ($WaitSec -gt 0) { $WaitSec * 1000 } else { 600 }
             $opened = Invoke-OpenTab -Tools $tools -Config $script:Config -DeviceInfo $deviceInfo -Name $Sequence -WaitMs $waitMs
@@ -4027,6 +4029,42 @@ try {
                     $script:Result["data"] = $torrent[0]
                     $script:Result["ok"] = $true
                     Write-Human ("Файлы: " + $torrent[0].files.Count + ", " + $entry.name) "Green"
+                    break
+                }
+
+                if ($action -eq "alternatives") {
+                    $path = "/api/alternatives?hash=" + [System.Uri]::EscapeDataString($entry.hash) + "&refresh=1"
+                    $response = Invoke-PluginRequest -Session $session -Path $path -TimeoutSec 60
+                    $result = $response.Content | ConvertFrom-Json
+                    $sources = @($result.sources | ForEach-Object {
+                        [ordered]@{
+                            source = $_.source
+                            count = [int]$_.count
+                            error = $_.error
+                        }
+                    })
+                    $candidates = @($result.candidates | ForEach-Object {
+                        [ordered]@{
+                            hash = $_.hash
+                            name = $_.name
+                            size = [long]$_.size
+                            seeds = [int]$_.seeders
+                            peers = [int]$_.leechers
+                            source = $_.source
+                        }
+                    })
+                    $script:Result["data"] = [ordered]@{
+                        hash = $entry.hash
+                        name = $entry.name
+                        query = $result.query
+                        candidates = $candidates
+                        sources = $sources
+                    }
+                    $script:Result["ok"] = $true
+                    Write-Human ("Зеркала: " + $candidates.Count + " (" + $entry.name + ")") "Green"
+                    foreach ($candidate in $candidates) {
+                        Write-Human ("  " + $candidate.seeds + " сидов  " + [math]::Round($candidate.size / 1MB) + " МБ  " + $candidate.source + "  " + $candidate.name)
+                    }
                     break
                 }
 

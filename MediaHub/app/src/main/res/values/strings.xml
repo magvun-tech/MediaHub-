@@ -4,6 +4,7 @@
 
     <string name="tab_home">Главная</string>
     <string name="tab_tv">ТВ</string>
+    <string name="tab_online">Онлайн</string>
     <string name="tab_files">Файлы</string>
     <string name="tab_torrents">Торренты</string>
     <string name="tab_apps">Приложения</string>
@@ -12,6 +13,16 @@
     <string name="section_continue">Продолжить</string>
     <string name="section_channels">Каналы</string>
     <string name="section_files">Файлы</string>
+
+    <string name="online_search_hint">Название фильма или сериала</string>
+    <string name="online_search">Найти</string>
+    <string name="online_searching">Поиск…</string>
+    <string name="online_resolving">Получение потока…</string>
+    <string name="online_empty">Ничего не найдено.</string>
+    <string name="online_no_query">Введи название.</string>
+    <string name="online_not_configured">Источник не настроен. Укажи адрес каталога и селекторы в OnlineConfig.</string>
+    <string name="online_error">Ошибка: %1$s</string>
+    <string name="online_count">Найдено: %1$d</string>
 
     <string name="home_hint">Добавь плейлист в настройках или открой файлы.</string>
     <string name="iptv_title">Каналы</string>
@@ -58,8 +69,12 @@
     <string name="files_cancel">Отмена</string>
     <string name="files_delete_title">Удалить файл?</string>
     <string name="files_delete_message">«%1$s» будет удалён без возможности восстановления.</string>
+    <string name="files_delete_folder_title">Удалить папку?</string>
+    <string name="files_delete_folder_message">«%1$s» и все файлы в ней будут удалены без возможности восстановления.</string>
     <string name="files_deleted">Файл удалён</string>
     <string name="files_delete_failed">Не удалось удалить файл</string>
+    <string name="files_folder_deleted">Папка удалена</string>
+    <string name="files_folder_delete_failed">Не удалось удалить папку</string>
     <string name="files_move_mode">Перемещение: %1$s. Выбери папку и нажми «Сюда»</string>
     <string name="files_move_here">Сюда</string>
     <string name="files_moving">Перемещение…</string>
@@ -73,7 +88,6 @@
 
     <string name="torrents_title">Торренты</string>
     <string name="torrents_plugin_missing">Плагин Torrent не установлен. Установите torrent-plugin.apk на проектор.</string>
-    <string name="torrents_large_warning">Файл больше 10 ГБ — загрузка может занять много времени.</string>
     <string name="torrents_plugin_error">Плагин Torrent не отвечает</string>
     <string name="torrents_mode_off">Торрент-режим выключен</string>
     <string name="torrents_mode_starting">Запуск торрент-режима…</string>
@@ -98,7 +112,7 @@
     <string name="torrents_paused">Пауза</string>
     <string name="torrents_finished">Готово</string>
     <string name="torrents_checking">Проверка файлов</string>
-    <string name="torrents_peers">%1$d пиров · %2$d сидов</string>
+    <string name="torrents_peers">сиды %1$d · пиры %2$d</string>
     <string name="torrents_downloads">Загрузки</string>
     <string name="torrents_open_folder">Открыть папку</string>
     <string name="torrents_open_folder_failed">Не удалось открыть папку</string>
@@ -115,7 +129,7 @@
     <string name="torrents_state_error">Ошибка</string>
     <string name="torrents_delete_files">Удалить файлы</string>
     <string name="torrents_forget">Убрать торрент</string>
-    <string name="torrents_delete_all">Удалить всё</string>
+    <string name="torrents_delete_all">Удалить торрент и файлы</string>
     <string name="torrents_select_files">Выбрать файлы</string>
     <string name="torrents_select_all">Все</string>
     <string name="torrents_select_none">Ничего</string>
@@ -157,6 +171,7 @@
     <string name="torrents_summary_speed">%1$s · скорость: %2$s</string>
     <string name="torrents_no_root">Папка загрузок не найдена.</string>
     <string name="torrents_group_files">Файлы: %1$d</string>
+    <string name="torrents_watched">Просмотрено</string>
 
     <string name="settings_title">Настройки</string>
     <string name="settings_general">Общие</string>
@@ -217,11 +232,9 @@
     <string name="settings_style">Заставка</string>
     <string name="settings_style_beach">Пляж</string>
     <string name="settings_style_quidditch">Квиддич</string>
-    <string name="settings_style_underwater">Под водой</string>
     <string name="background_caption_default">Тёмный фон без сцены. Включите фон, чтобы заставка менялась по времени суток.</string>
     <string name="background_caption">Сейчас — %1$s: %2$s.</string>
     <string name="background_caption_quidditch">Квиддич: матч, трибуны и сюжеты меняются, небо живёт по текущему времени.</string>
-    <string name="background_caption_underwater">Под водой: стаи рыб кружат у свай, баклан ныряет за добычей.</string>
     <string name="background_time_dawn">рассвет</string>
     <string name="background_time_day">день</string>
     <string name="background_time_sunset">закат</string>

@@ -49,6 +49,12 @@ internal class SceneRenderer(
         isDither = false
     }
 
+    private val bodyPaint = Paint().apply {
+        isFilterBitmap = false
+        isAntiAlias = false
+        isDither = false
+    }
+
     private val cloudPaint = Paint().apply {
         isFilterBitmap = false
         isAntiAlias = false
@@ -78,7 +84,7 @@ internal class SceneRenderer(
     private var sprites: SceneSprites? = null
     private var clouds: List<Cloud> = emptyList()
     private var palms: BooleanArray? = null
-    private var moonStep = -1
+    private var moonPhase = 0f
     private val stars = IntArray(STAR_COUNT * 3)
 
     init {
@@ -106,23 +112,21 @@ internal class SceneRenderer(
         val to = if (light.to == BackgroundTheme.DARK) theme else light.to
         blend = if (from == to) 0f else light.amount.coerceIn(0f, 1f)
 
-        val phase = MoonPhase.fraction(System.currentTimeMillis())
-        val step = MoonPhase.step(phase)
+        moonPhase = MoonPhase.fraction(System.currentTimeMillis())
         if (theme == this.theme && baseFrom != null &&
-            from == baseFromTheme && to == baseToTheme && step == moonStep
+            from == baseFromTheme && to == baseToTheme
         ) {
             return
         }
 
         this.theme = theme
-        moonStep = step
         baseFromTheme = from
         baseToTheme = to
         colors = SceneColors.of(theme)
 
-        val fromBitmap = backdrop.bitmap(from, phase)
+        val fromBitmap = backdrop.bitmap(from)
         baseFrom = fromBitmap
-        baseTo = if (to == from) fromBitmap else backdrop.bitmap(to, phase)
+        baseTo = if (to == from) fromBitmap else backdrop.bitmap(to)
         palms = backdrop.palmsMask()
 
         val bank = SceneSprites(colors)
@@ -153,6 +157,13 @@ internal class SceneRenderer(
             canvas.drawBitmap(target, 0f, 0f, blendPaint)
         }
 
+        val from = if (light.from == BackgroundTheme.DARK) theme else light.from
+        val to = if (light.to == BackgroundTheme.DARK) theme else light.to
+        val amount = if (from == to) 0f else light.amount.coerceIn(0f, 1f)
+        val (sunAlpha, moonAlpha) = bodyAlphas(from, to, amount)
+        if (sunAlpha > 0f) drawSun(canvas, from, to, sunAlpha)
+        if (moonAlpha > 0f) drawMoon(canvas, moonAlpha)
+
         val bank = sprites ?: return
         val time = timeMs / 1000f
         val nightWeight = light.nightWeight()
@@ -170,7 +181,7 @@ internal class SceneRenderer(
             nightArt.draw(canvas, night, EggLayer.SKY, colors)
         }
         drawSeaShimmer(canvas, timeMs, time)
-        if (nightWeight > 0f) drawMoonSparkles(canvas, timeMs, time, nightWeight)
+        if (moonAlpha > 0f) drawMoonSparkles(canvas, timeMs, time, moonAlpha)
         eggArt.draw(canvas, egg, EggLayer.SEA, colors, bank)
         nightArt.draw(canvas, night, EggLayer.SEA, colors)
         if (!isNight) drawBoat(canvas, bank, time)
@@ -185,6 +196,67 @@ internal class SceneRenderer(
         eggArt.draw(canvas, egg, EggLayer.FRONT, colors, bank)
         nightArt.draw(canvas, night, EggLayer.FRONT, colors)
         if (nightWeight > 0f) drawFireflies(canvas, time, nightWeight)
+    }
+
+    private fun bodyAlphas(
+        from: BackgroundTheme,
+        to: BackgroundTheme,
+        amount: Float
+    ): Pair<Float, Float> {
+        if (from == to) {
+            val sun = if (isSunScene(from)) 1f else 0f
+            val moon = if (from == BackgroundTheme.DANDY_NIGHT) 1f else 0f
+            return sun to moon
+        }
+        val sunFrom = isSunScene(from)
+        val sunTo = isSunScene(to)
+        val moonFrom = from == BackgroundTheme.DANDY_NIGHT
+        val moonTo = to == BackgroundTheme.DANDY_NIGHT
+        if (sunFrom && moonTo) {
+            return (1f - 2f * amount).coerceAtLeast(0f) to
+                (2f * amount - 1f).coerceAtLeast(0f)
+        }
+        if (moonFrom && sunTo) {
+            return (2f * amount - 1f).coerceAtLeast(0f) to
+                (1f - 2f * amount).coerceAtLeast(0f)
+        }
+        val sun = when {
+            sunFrom && sunTo -> 1f
+            sunFrom -> 1f - amount
+            sunTo -> amount
+            else -> 0f
+        }
+        val moon = when {
+            moonFrom && moonTo -> 1f
+            moonFrom -> 1f - amount
+            moonTo -> amount
+            else -> 0f
+        }
+        return sun to moon
+    }
+
+    private fun isSunScene(theme: BackgroundTheme): Boolean =
+        theme == BackgroundTheme.DANDY_DAWN || theme == BackgroundTheme.DANDY_SUNSET
+
+    private fun drawSun(
+        canvas: Canvas,
+        from: BackgroundTheme,
+        to: BackgroundTheme,
+        alpha: Float
+    ) {
+        val theme = if (isSunScene(from)) from else to
+        val layer = backdrop.sunLayer(theme) ?: return
+        bodyPaint.alpha = (alpha * 255f).toInt().coerceIn(0, 255)
+        canvas.drawBitmap(layer.bitmap, layer.x.toFloat(), layer.y.toFloat(), bodyPaint)
+        bodyPaint.alpha = 255
+    }
+
+    private fun drawMoon(canvas: Canvas, alpha: Float) {
+        val layers = backdrop.moonLayers(moonPhase)
+        bodyPaint.alpha = (alpha * 255f).toInt().coerceIn(0, 255)
+        canvas.drawBitmap(layers.path.bitmap, layers.path.x.toFloat(), layers.path.y.toFloat(), bodyPaint)
+        canvas.drawBitmap(layers.moon.bitmap, layers.moon.x.toFloat(), layers.moon.y.toFloat(), bodyPaint)
+        bodyPaint.alpha = 255
     }
 
     private fun drawClouds(canvas: Canvas, time: Float, alpha: Float) {

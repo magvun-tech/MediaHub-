@@ -185,11 +185,6 @@
                     android:id="@+id/styleQuidditch"
                     style="@style/Chip"
                     android:text="@string/settings_style_quidditch" />
-
-                <TextView
-                    android:id="@+id/styleUnderwater"
-                    style="@style/Chip"
-                    android:text="@string/settings_style_underwater" />
             </LinearLayout>
 
             <LinearLayout

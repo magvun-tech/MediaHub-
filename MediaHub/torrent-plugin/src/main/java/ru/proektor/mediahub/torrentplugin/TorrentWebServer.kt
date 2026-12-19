@@ -13,6 +13,16 @@ class TorrentWebServer(
 ) : NanoHTTPD(port) {
 
     private val linkDownloader = TorrentLinkDownloader()
+    private val alternatives = TorrentAlternativeFinder(engine)
+
+    init {
+        alternatives.start()
+    }
+
+    override fun stop() {
+        runCatching { alternatives.stop() }
+        super.stop()
+    }
 
     @Volatile
     private var host: String? = null
@@ -63,11 +73,35 @@ class TorrentWebServer(
             when {
                 path == "/api/status" && session.method == Method.GET -> {
                     val data = JSONObject(engine.statusJson(includeFiles = true))
+                    alternatives.decorateStatus(data)
                     data.put("webUrl", lanUrl)
                     data.put("localUrl", localUrl)
                     data.put("stream", TorrentStreamExperiment.ENABLED)
                     data.put("pin", pin)
                     json(Response.Status.OK, data.toString())
+                }
+
+                path == "/api/alternatives" && session.method == Method.GET -> {
+                    val hash = parameter(session, emptyMap(), "hash")
+                    val refresh = session.parameters["refresh"]?.firstOrNull() == "1"
+                    val result = alternatives.find(hash, refresh)
+                    json(Response.Status.OK, result.toString())
+                }
+
+                path == "/api/replace" && session.method == Method.POST -> {
+                    val hash = parameter(session, form, "hash")
+                    val candidateHash = parameter(session, form, "candidate")
+                    if (!INFO_HASH.matches(candidateHash)) {
+                        throw IllegalArgumentException("Неверный hash варианта")
+                    }
+                    val candidate = alternatives.cachedCandidate(hash, candidateHash)
+                        ?: throw IllegalArgumentException("Вариант устарел, найдите зеркала заново")
+                    val newHash = engine.replaceWith(hash, candidate.magnet())
+                    alternatives.forget(hash)
+                    json(
+                        Response.Status.OK,
+                        JSONObject().put("ok", true).put("hash", newHash).toString()
+                    )
                 }
 
                 path == "/api/add" && session.method == Method.POST -> {
@@ -294,6 +328,14 @@ button.secondary{background:#232b36;color:#f2f5f9}
 .file-tools{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
 .file-tools button{padding:8px 12px;font-size:14px}
 .file-tools .selected{color:#9aa4b2;font-size:13px}
+.alts{display:none;border-top:1px solid #232b36;margin-top:10px;padding-top:10px}
+.alts.open{display:block}
+.alts-title{color:#9aa4b2;font-size:13px;margin-bottom:6px}
+.alt{display:flex;align-items:center;gap:8px;padding:7px 0;font-size:14px;border-bottom:1px solid #1c232c}
+.alt:last-child{border-bottom:0}
+.alt .aname{flex:1;min-width:0;overflow-wrap:anywhere}
+.alt .ameta{color:#9aa4b2;font-size:12px;white-space:nowrap}
+.alt button{padding:7px 10px;font-size:13px}
 </style>
 </head>
 <body>
@@ -331,6 +373,19 @@ const expanded = new Set();
 const autoExpanded = new Set();
 const drafts = new Map();
 const itemsByHash = new Map();
+const searchingAlts = new Set();
+let panelHistory = false;
+
+function syncPanelHistory() {
+  const open = expanded.size > 0;
+  if (open && !panelHistory) {
+    history.pushState({filesOpen: true}, "");
+    panelHistory = true;
+  } else if (!open && panelHistory) {
+    panelHistory = false;
+    if (history.state && history.state.filesOpen) history.back();
+  }
+}
 
 function text(tag, cls, value) {
   const el = document.createElement(tag);
@@ -590,21 +645,25 @@ function createCard(hash) {
   bar.appendChild(fill);
   const filesBox = document.createElement("div");
   filesBox.className = "files";
+  const altsBox = document.createElement("div");
+  altsBox.className = "alts";
   const actions = document.createElement("div");
   actions.className = "actions";
 
   const pause = button("Пауза", true);
+  const faster = button("Найти быстрее", true);
   const files = button("Файлы", true);
   const remove = button("Убрать", true);
   const deleteFiles = button("Удалить файлы", true);
-  const deleteAll = button("Удалить всё", true);
+  const deleteAll = button("Удалить торрент и файлы", true);
 
-  const card = {el, title, metaLine, hint, fill, filesBox, pause, files, remove, deleteFiles, deleteAll, filesSignature: ""};
+  const card = {el, title, metaLine, hint, fill, filesBox, altsBox, pause, faster, files, remove, deleteFiles, deleteAll, filesSignature: "", altsSignature: ""};
 
   pause.onclick = () => {
     const item = itemsByHash.get(hash);
     if (item) action(hash, wantsStart(item) ? "resume" : "pause");
   };
+  faster.onclick = () => searchAlternatives(hash);
   files.onclick = () => {
     if (expanded.has(hash)) expanded.delete(hash); else expanded.add(hash);
     const item = itemsByHash.get(hash);
@@ -621,12 +680,13 @@ function createCard(hash) {
     }
   };
   deleteAll.onclick = () => {
-    if (confirm("Удалить торрент и файлы? Отменить нельзя.")) {
+    if (confirm("Удалить торрент и файлы с диска? Отменить нельзя.")) {
       action(hash, "delete-all");
     }
   };
 
   actions.appendChild(pause);
+  actions.appendChild(faster);
   actions.appendChild(files);
   actions.appendChild(remove);
   actions.appendChild(deleteFiles);
@@ -635,9 +695,86 @@ function createCard(hash) {
   el.appendChild(metaLine);
   el.appendChild(hint);
   el.appendChild(bar);
+  el.appendChild(altsBox);
   el.appendChild(filesBox);
   el.appendChild(actions);
   return card;
+}
+
+function renderAlternatives(card, item) {
+  const hidden = item.finished || item.detached;
+  const searching = !hidden && (searchingAlts.has(item.hash) || item.alternativesSearching);
+  const candidates = hidden ? [] : (Array.isArray(item.alternatives) ? item.alternatives : []);
+  const signature = (searching ? "1" : "0") + "|" + candidates.map(candidate =>
+    [candidate.hash, candidate.seeders, candidate.size, candidate.source].join(":")
+  ).join("|");
+  if (card.altsSignature === signature) return;
+  card.altsSignature = signature;
+  if (!searching && !candidates.length) {
+    card.altsBox.classList.remove("open");
+    card.altsBox.textContent = "";
+    return;
+  }
+  card.altsBox.textContent = "";
+  card.altsBox.classList.add("open");
+  card.altsBox.appendChild(text("div", "alts-title", searching ? "Ищу зеркала…" : "Есть быстрее: " + candidates.length));
+  if (searching) return;
+  candidates.slice(0, 4).forEach(candidate => {
+    const row = document.createElement("div");
+    row.className = "alt";
+    row.appendChild(text("span", "aname", candidate.name || candidate.hash));
+    const meta = [
+      (Number(candidate.seeders) || 0) + " сидов",
+      formatBytes(candidate.size),
+      candidate.source
+    ].filter(Boolean).join(" · ");
+    row.appendChild(text("span", "ameta", meta));
+    const take = button("Скачать", false);
+    take.onclick = () => replaceWithAlternative(item, candidate);
+    row.appendChild(take);
+    card.altsBox.appendChild(row);
+  });
+}
+
+async function replaceWithAlternative(item, candidate) {
+  if (!confirm("Удалить текущую загрузку и скачать этот вариант?\n\n" + (candidate.name || candidate.hash))) return;
+  notice.textContent = "";
+  error.textContent = "";
+  try {
+    await post("/api/replace", "hash=" + encodeURIComponent(item.hash) + "&candidate=" + encodeURIComponent(candidate.hash));
+    notice.textContent = "Загрузка заменена: " + (candidate.name || candidate.hash);
+    await refresh();
+  } catch (e) {
+    error.textContent = e.message;
+  }
+}
+
+async function searchAlternatives(hash) {
+  if (searchingAlts.has(hash)) return;
+  searchingAlts.add(hash);
+  const current = itemsByHash.get(hash);
+  if (current && cards.has(hash)) renderAlternatives(cards.get(hash), current);
+  notice.textContent = "";
+  error.textContent = "";
+  try {
+    const response = await fetch("/api/alternatives?pin=" + encodeURIComponent(pin) + "&hash=" + encodeURIComponent(hash) + "&refresh=1");
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || ("HTTP " + response.status));
+    const found = Array.isArray(data.candidates) ? data.candidates.length : 0;
+    if (found > 0) {
+      notice.textContent = "Найдено вариантов: " + found;
+    } else {
+      const errors = (data.sources || []).filter(source => source.error).map(source => source.source + ": " + source.error);
+      notice.textContent = "Зеркала не найдены" + (errors.length ? " (" + errors.join("; ") + ")" : "");
+    }
+    await refresh();
+  } catch (e) {
+    error.textContent = e.message;
+  } finally {
+    searchingAlts.delete(hash);
+    const item = itemsByHash.get(hash);
+    if (item && cards.has(hash)) renderAlternatives(cards.get(hash), item);
+  }
 }
 
 function updateCard(card, item) {
@@ -658,8 +795,9 @@ function updateCard(card, item) {
     sizeText,
     fileText,
     formatRate(item.downloadRate),
-    item.peers > 0 ? item.peers + " пиров" : "",
-    item.seeds > 0 ? item.seeds + " сидов" : ""
+    !item.finished && !item.detached && item.metadata
+      ? "сиды " + (Number(item.seeds) || 0) + " · пиры " + (Number(item.peers) || 0)
+      : ""
   ].filter(Boolean).join(" · ");
 
   if (!item.metadata) {
@@ -667,9 +805,6 @@ function updateCard(card, item) {
     card.hint.style.display = "block";
   } else if (item.awaitingSelection) {
     card.hint.textContent = "Скачивание не начато. Отметь нужные файлы и нажми «Скачать выбранные».";
-    card.hint.style.display = "block";
-  } else if (!item.finished && Number(item.size) > 10 * 1000 * 1000 * 1000) {
-    card.hint.textContent = "Файл больше 10 ГБ — загрузка может занять много времени.";
     card.hint.style.display = "block";
   } else {
     card.hint.style.display = "none";
@@ -684,14 +819,19 @@ function updateCard(card, item) {
       ? "Скачать все"
       : (item.state === "paused" ? "Продолжить" : "Пауза"));
 
+  card.faster.style.display = item.metadata && !item.finished && !item.detached && !item.awaitingSelection ? "" : "none";
   card.remove.style.display = item.detached || item.finished ? "" : "none";
   card.deleteFiles.style.display = !item.detached && (item.filesCount || 0) > 0 ? "" : "none";
 
+  renderAlternatives(card, item);
+
   const canSelect = item.metadata && item.files && item.files.length;
   if (!canSelect) {
+    expanded.delete(item.hash);
     card.files.style.display = "none";
     card.filesBox.classList.remove("open");
     card.filesSignature = "";
+    syncPanelHistory();
     return;
   }
 
@@ -705,6 +845,7 @@ function updateCard(card, item) {
   card.files.textContent = item.awaitingSelection ? "Выбрать файлы" : "Файлы: " + item.files.length;
   const open = expanded.has(item.hash);
   card.filesBox.classList.toggle("open", open);
+  syncPanelHistory();
   if (!open) {
     card.filesSignature = "";
     return;
@@ -754,6 +895,11 @@ function render(data) {
     list.textContent = "";
     cards.clear();
     itemsByHash.clear();
+    expanded.clear();
+    autoExpanded.clear();
+    drafts.clear();
+    searchingAlts.clear();
+    syncPanelHistory();
     list.appendChild(text("div", "meta", "Пока нет загрузок."));
     return;
   }
@@ -772,6 +918,7 @@ function render(data) {
     drafts.delete(hash);
     expanded.delete(hash);
     autoExpanded.delete(hash);
+    searchingAlts.delete(hash);
   });
 
   let reorder = list.children.length !== items.length;
@@ -787,7 +934,18 @@ function render(data) {
   if (reorder) {
     items.forEach(item => list.appendChild(cards.get(item.hash).el));
   }
+  syncPanelHistory();
 }
+
+window.addEventListener("popstate", () => {
+  if (!panelHistory) return;
+  panelHistory = false;
+  expanded.clear();
+  itemsByHash.forEach((item, hash) => {
+    const card = cards.get(hash);
+    if (card) updateCard(card, item);
+  });
+});
 
 let refreshing = false;
 

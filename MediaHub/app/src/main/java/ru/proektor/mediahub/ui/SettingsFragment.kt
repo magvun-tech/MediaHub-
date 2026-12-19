@@ -393,6 +393,14 @@ class SettingsFragment : Fragment() {
                 .addCategory(category)
                 .setClassName(activity.activityInfo.packageName, activity.activityInfo.name)
         }
+        val main = manager.queryIntentActivities(
+            Intent(Intent.ACTION_MAIN).setPackage(MIRACAST_PACKAGE),
+            0
+        ).firstOrNull()
+        if (main != null) {
+            return Intent(Intent.ACTION_MAIN)
+                .setClassName(main.activityInfo.packageName, main.activityInfo.name)
+        }
         return manager.getLaunchIntentForPackage(MIRACAST_PACKAGE)
     }
 
@@ -423,12 +431,17 @@ class SettingsFragment : Fragment() {
 
         val styleChips = mapOf(
             BackgroundStyle.BEACH to root.findViewById<TextView>(R.id.styleBeach),
-            BackgroundStyle.QUIDDITCH to root.findViewById<TextView>(R.id.styleQuidditch),
-            BackgroundStyle.UNDERWATER to root.findViewById<TextView>(R.id.styleUnderwater)
+            BackgroundStyle.QUIDDITCH to root.findViewById<TextView>(R.id.styleQuidditch)
         )
         styleChips.forEach { (style, chip) ->
             chip.isSelected = prefs.backgroundStyle == style
             chip.setOnClickListener {
+                if (prefs.backgroundStyle == style) {
+                    (activity as? MainActivity)?.showScreensaver()
+                    updateBackgroundToggle(toggle)
+                    updateBackgroundCaption(root)
+                    return@setOnClickListener
+                }
                 prefs.backgroundStyle = style
                 styleChips.forEach { (value, view) -> view.isSelected = value == style }
                 updateBackgroundCaption(root)
@@ -463,8 +476,6 @@ class SettingsFragment : Fragment() {
             !prefs.backgroundEnabled -> getString(R.string.background_caption_default)
             prefs.backgroundStyle == BackgroundStyle.QUIDDITCH ->
                 getString(R.string.background_caption_quidditch)
-            prefs.backgroundStyle == BackgroundStyle.UNDERWATER ->
-                getString(R.string.background_caption_underwater)
             else -> {
                 val moment = AppTheme.momentForNow()
                 getString(
@@ -517,8 +528,6 @@ class SettingsFragment : Fragment() {
                 prefs.backgroundStyle == BackgroundStyle.BEACH
             root.findViewById<TextView>(R.id.styleQuidditch)?.isSelected =
                 prefs.backgroundStyle == BackgroundStyle.QUIDDITCH
-            root.findViewById<TextView>(R.id.styleUnderwater)?.isSelected =
-                prefs.backgroundStyle == BackgroundStyle.UNDERWATER
             updateBackgroundCaption(root)
         }
     }

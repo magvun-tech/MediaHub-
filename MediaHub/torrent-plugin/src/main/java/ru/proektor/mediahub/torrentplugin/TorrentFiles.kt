@@ -20,7 +20,7 @@ object TorrentFiles {
                 failed += stored.path
                 return@forEach
             }
-            if (file.exists() && !file.delete()) {
+            if (!deleteWithRetry(file)) {
                 failed += stored.path
                 return@forEach
             }
@@ -28,6 +28,26 @@ object TorrentFiles {
         }
         return failed
     }
+
+    private fun deleteWithRetry(file: File): Boolean {
+        if (!file.exists()) return true
+        repeat(DELETE_ATTEMPTS) { attempt ->
+            if (!file.exists()) return true
+            if (file.delete()) return true
+            if (attempt < DELETE_ATTEMPTS - 1) {
+                try {
+                    Thread.sleep(DELETE_RETRY_DELAY_MS)
+                } catch (error: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    return !file.exists()
+                }
+            }
+        }
+        return !file.exists()
+    }
+
+    private const val DELETE_ATTEMPTS = 5
+    private const val DELETE_RETRY_DELAY_MS = 80L
 
     fun safeChild(root: File, relative: String): File? {
         if (relative.isBlank()) return null
