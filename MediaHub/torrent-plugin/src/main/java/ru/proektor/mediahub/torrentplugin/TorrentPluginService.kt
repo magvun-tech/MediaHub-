@@ -9,6 +9,9 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
@@ -18,6 +21,7 @@ import android.os.Looper
 import android.os.Message
 import android.os.Messenger
 import android.os.PowerManager
+import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import fi.iki.elonen.NanoHTTPD
 import org.json.JSONObject
@@ -38,10 +42,19 @@ class TorrentPluginService : Service() {
     @Volatile private var serviceError = ""
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var screenReceiverRegistered = false
+    @Volatile private var modeDesired = false
 
     private val storageReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             runCatching { executor.execute { runCatching { engine.onStorageChanged() } } }
+        }
+    }
+
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            runCatching { executor.execute { recoverAfterWake() } }
         }
     }
 
@@ -66,6 +79,7 @@ class TorrentPluginService : Service() {
                 TorrentPluginContract.MSG_STOP -> {
                     serviceError = ""
                     clearStorageError()
+                    persistModeDesired(false)
                     stopTorrentSessionInternal()
                     reply(target, what)
                     stopSelf()
@@ -134,10 +148,12 @@ class TorrentPluginService : Service() {
         super.onCreate()
         engine = TorrentEngine(this)
         serviceError = loadStorageError()
+        modeDesired = loadModeDesired()
         engine.onStorageLost = {
             runCatching { executor.execute { failTorrentSession(STORAGE_LOST_MESSAGE) } }
         }
         registerStorageReceiver()
+        registerNetworkMonitor()
         createChannel()
     }
 
@@ -154,6 +170,14 @@ class TorrentPluginService : Service() {
 
     override fun onDestroy() {
         runCatching { unregisterReceiver(storageReceiver) }
+        unregisterScreenReceiver()
+        networkCallback?.let { callback ->
+            runCatching {
+                (getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager)
+                    ?.unregisterNetworkCallback(callback)
+            }
+        }
+        networkCallback = null
         stopTorrentSessionInternal()
         executor.shutdownNow()
         super.onDestroy()
@@ -165,9 +189,11 @@ class TorrentPluginService : Service() {
         pin = loadOrCreatePin()
         serviceError = ""
         clearStorageError()
+        persistModeDesired(true)
 
         startForeground(NOTIFICATION_ID, buildNotification())
         acquireLocks()
+        registerScreenReceiver()
 
         executor.execute {
             engine.start()
@@ -199,6 +225,7 @@ class TorrentPluginService : Service() {
         if (!started) return
         serviceError = message
         persistStorageError(message)
+        persistModeDesired(false)
         stopTorrentSessionInternal()
         stopSelf()
     }
@@ -206,6 +233,7 @@ class TorrentPluginService : Service() {
     private fun stopTorrentSession() {
         serviceError = ""
         clearStorageError()
+        persistModeDesired(false)
         if (!started) {
             stopSelf()
             return
@@ -216,12 +244,96 @@ class TorrentPluginService : Service() {
 
     private fun stopTorrentSessionInternal() {
         started = false
+        unregisterScreenReceiver()
         server?.stop()
         server = null
         runCatching { engine.stop() }
         releaseLocks()
         runCatching { stopForeground(true) }
     }
+
+    private fun recoverAfterWake() {
+        if (!started) return
+        if (!engine.isRunning()) {
+            engine.start()
+            if (!engine.isRunning()) {
+                failTorrentSession(engine.errorMessage().ifBlank { NO_STORAGE_MESSAGE })
+                return
+            }
+        }
+        val current = server
+        if (current == null || !current.isAlive()) {
+            current?.stop()
+            val candidate = startServer()
+            server = candidate
+            if (candidate == null) {
+                serviceError = "Не удалось открыть порт для web-интерфейса"
+            }
+        }
+        refreshNetwork()
+        updateNotification()
+    }
+
+    private fun refreshNetwork() {
+        server?.invalidateHost()
+        engine.reopenNetwork()
+    }
+
+    private fun registerNetworkMonitor() {
+        val connectivity = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                runCatching { executor.execute { refreshNetwork() } }
+            }
+
+            override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
+                runCatching { executor.execute { refreshNetwork() } }
+            }
+
+            override fun onLost(network: Network) {
+                runCatching { executor.execute { server?.invalidateHost() } }
+            }
+        }
+        networkCallback = callback
+        runCatching { connectivity.registerDefaultNetworkCallback(callback) }
+    }
+
+    private fun registerScreenReceiver() {
+        if (screenReceiverRegistered) return
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }
+        runCatching {
+            registerReceiver(screenReceiver, filter)
+            screenReceiverRegistered = true
+        }
+    }
+
+    private fun unregisterScreenReceiver() {
+        if (!screenReceiverRegistered) return
+        screenReceiverRegistered = false
+        runCatching { unregisterReceiver(screenReceiver) }
+    }
+
+    private fun loadModeDesired(): Boolean {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (!prefs.getBoolean(KEY_MODE_ENABLED, false)) return false
+        return prefs.getInt(KEY_MODE_BOOT_COUNT, -1) == currentBootCount()
+    }
+
+    private fun persistModeDesired(enabled: Boolean) {
+        modeDesired = enabled
+        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_MODE_ENABLED, enabled)
+            .putInt(KEY_MODE_BOOT_COUNT, currentBootCount())
+            .apply()
+    }
+
+    private fun currentBootCount(): Int =
+        Settings.Global.getInt(contentResolver, Settings.Global.BOOT_COUNT, -1)
 
     private fun loadOrCreatePin(): String {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -269,7 +381,7 @@ class TorrentPluginService : Service() {
 
     private fun startServer(): TorrentWebServer? {
         for (port in PORT_RANGE) {
-            val candidate = TorrentWebServer(port, pin, engine)
+            val candidate = TorrentWebServer(applicationContext, port, pin, engine)
             try {
                 candidate.start(NanoHTTPD.SOCKET_READ_TIMEOUT, false)
                 return candidate
@@ -318,6 +430,7 @@ class TorrentPluginService : Service() {
             .distinct()
             .joinToString(" ")
         data.put("running", started)
+        data.put("desiredRunning", modeDesired)
         data.put("webUrl", server?.lanUrl.orEmpty())
         data.put("localUrl", server?.localUrl.orEmpty())
         data.put("stream", TorrentStreamExperiment.ENABLED)
@@ -396,6 +509,8 @@ class TorrentPluginService : Service() {
         const val KEY_PIN = "web_pin"
         const val KEY_PIN_DAY = "web_pin_day"
         const val KEY_LAST_ERROR = "last_storage_error"
+        const val KEY_MODE_ENABLED = "mode_enabled"
+        const val KEY_MODE_BOOT_COUNT = "mode_boot_count"
         const val NO_STORAGE_MESSAGE =
             "Внешний накопитель не найден. Подключите SSD и включите торрент-режим снова."
         const val STORAGE_LOST_MESSAGE =

@@ -219,6 +219,17 @@ class TorrentEngine(context: Context) {
 
     fun errorMessage(): String = synchronized(lock) { error }
 
+    fun reopenNetwork() {
+        synchronized(lock) {
+            if (!started || stopping) return
+            invalidateStatusCaches()
+        }
+        runCatching { session.reopenNetworkSockets() }
+        runCatching {
+            if (!session.isDhtRunning()) session.startDht()
+        }
+    }
+
     fun onStorageChanged() {
         checkStorage()
     }

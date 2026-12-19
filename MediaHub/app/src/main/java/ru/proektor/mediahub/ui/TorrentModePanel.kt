@@ -41,6 +41,8 @@ class TorrentModePanel(
     private var pluginInstalled = false
     private var running = false
     private var lastBindAttempt = 0L
+    private var lastRestoreAttempt = 0L
+    private var lastStatusAt = 0L
     private var permissionRequested = false
 
     init {
@@ -68,6 +70,7 @@ class TorrentModePanel(
             fragment.viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 pluginInstalled = client.installed
                 lastBindAttempt = SystemClock.elapsedRealtime()
+                lastStatusAt = lastBindAttempt
                 if (pluginInstalled) {
                     if (!client.connect { requestStatus() }) {
                         pluginState.text = fragment.getString(R.string.torrents_plugin_error)
@@ -79,7 +82,13 @@ class TorrentModePanel(
                 }
 
                 while (isActive) {
-                    if (client.connected) {
+                    val now = SystemClock.elapsedRealtime()
+                    if (client.connected && now - lastStatusAt > STATUS_TIMEOUT_MS) {
+                        lastStatusAt = now
+                        markPluginStale()
+                        client.disconnect()
+                        maybeReconnect(force = true)
+                    } else if (client.connected) {
                         client.requestStatus()
                         if (permissionRequested) {
                             permissionRequested = false
@@ -137,18 +146,29 @@ class TorrentModePanel(
         }
     }
 
-    private fun maybeReconnect() {
+    private fun maybeReconnect(force: Boolean = false) {
         if (!pluginInstalled) return
         val now = SystemClock.elapsedRealtime()
-        if (now - lastBindAttempt < 5_000L) return
+        if (!force && now - lastBindAttempt < 5_000L) return
         lastBindAttempt = now
         if (!client.connect { requestStatus() }) {
             pluginState.text = fragment.getString(R.string.torrents_plugin_error)
             setText(modeState, "")
+            toggle.isEnabled = false
         }
     }
 
+    private fun markPluginStale() {
+        pluginState.text = fragment.getString(R.string.torrents_plugin_error)
+        setText(modeState, "")
+        setText(webUrl, "")
+        setText(pin, "")
+        QrCode.show(qr, "")
+        toggle.isEnabled = false
+    }
+
     private fun renderStatus(raw: String?, pluginError: String?) {
+        lastStatusAt = SystemClock.elapsedRealtime()
         if (!pluginInstalled) {
             renderMissing()
             return
@@ -174,6 +194,7 @@ class TorrentModePanel(
 
     private fun render(json: JSONObject) {
         running = json.optBoolean("running", false)
+        val restoreDesired = !running && json.optBoolean("desiredRunning", false)
         val statusError = json.optString("error")
         pluginState.text = ""
         setText(
@@ -240,6 +261,14 @@ class TorrentModePanel(
         } else {
             View.GONE
         }
+        if (restoreDesired) restoreMode()
+    }
+
+    private fun restoreMode() {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastRestoreAttempt < RESTORE_RETRY_MS) return
+        lastRestoreAttempt = now
+        client.startMode()
     }
 
     private fun renderOff() {
@@ -274,5 +303,10 @@ class TorrentModePanel(
     private fun setText(view: TextView, text: CharSequence) {
         view.text = text
         view.visibility = if (text.isBlank()) View.GONE else View.VISIBLE
+    }
+
+    private companion object {
+        const val RESTORE_RETRY_MS = 5_000L
+        const val STATUS_TIMEOUT_MS = 10_000L
     }
 }

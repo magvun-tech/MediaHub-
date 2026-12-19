@@ -1,5 +1,6 @@
 package ru.proektor.mediahub.torrentplugin
 
+import android.content.Context
 import fi.iki.elonen.NanoHTTPD
 import org.json.JSONArray
 import org.json.JSONObject
@@ -7,11 +8,13 @@ import java.io.File
 import java.net.URLDecoder
 
 class TorrentWebServer(
+    context: Context,
     port: Int,
     private val pin: String,
     private val engine: TorrentEngine
 ) : NanoHTTPD(port) {
 
+    private val appContext = context.applicationContext
     private val linkDownloader = TorrentLinkDownloader()
     private val alternatives = TorrentAlternativeFinder(engine)
 
@@ -30,11 +33,16 @@ class TorrentWebServer(
     @Volatile
     private var hostAt = 0L
 
+    fun invalidateHost() {
+        host = null
+        hostAt = 0L
+    }
+
     val lanUrl: String
         get() {
             val now = System.currentTimeMillis()
             val current = host?.takeIf { now - hostAt < HOST_CACHE_MS }
-                ?: (NetworkUtils.localIpv4() ?: "127.0.0.1").also {
+                ?: (NetworkUtils.localIpv4(appContext) ?: "127.0.0.1").also {
                     host = it
                     hostAt = now
                 }

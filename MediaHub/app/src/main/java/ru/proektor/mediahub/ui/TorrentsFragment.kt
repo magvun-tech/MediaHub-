@@ -111,6 +111,8 @@ class TorrentsFragment : Fragment() {
     private var focusedKey: String? = null
     private var watchedKeys: Set<String> = emptySet()
     private var statusLoaded = false
+    private var lastRestoreAttempt = 0L
+    private var lastStatusAt = 0L
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -215,7 +217,13 @@ class TorrentsFragment : Fragment() {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 var tick = 0
                 while (isActive) {
-                    if (client.connected) {
+                    val now = SystemClock.elapsedRealtime()
+                    if (client.connected && now - lastStatusAt > STATUS_TIMEOUT_MS) {
+                        lastStatusAt = now
+                        markPluginStale()
+                        client.disconnect()
+                        maybeReconnect(force = true)
+                    } else if (client.connected) {
                         client.requestStatus()
                     } else {
                         maybeReconnect()
@@ -237,6 +245,7 @@ class TorrentsFragment : Fragment() {
         super.onStart()
         pluginInstalled = client.installed
         lastBindAttempt = SystemClock.elapsedRealtime()
+        lastStatusAt = lastBindAttempt
         if (pluginInstalled) {
             cachedStatus?.let { renderStatus(it, null) }
             if (!client.connect {
@@ -318,10 +327,10 @@ class TorrentsFragment : Fragment() {
         }
     }
 
-    private fun maybeReconnect() {
+    private fun maybeReconnect(force: Boolean = false) {
         if (!pluginInstalled) return
         val now = SystemClock.elapsedRealtime()
-        if (now - lastBindAttempt < 5_000L) return
+        if (!force && now - lastBindAttempt < 5_000L) return
         lastBindAttempt = now
         if (!client.connect {
                 client.requestStatus()
@@ -330,10 +339,21 @@ class TorrentsFragment : Fragment() {
         ) {
             pluginState.text = getString(R.string.torrents_plugin_error)
             setText(modeState, "")
+            toggle.isEnabled = false
         }
     }
 
+    private fun markPluginStale() {
+        pluginState.text = getString(R.string.torrents_plugin_error)
+        setText(modeState, "")
+        setText(webUrl, "")
+        setText(pin, "")
+        QrCode.show(qr, "")
+        toggle.isEnabled = false
+    }
+
     private fun renderStatus(raw: String?, pluginError: String?) {
+        lastStatusAt = SystemClock.elapsedRealtime()
         if (!pluginInstalled) {
             renderMissing()
             return
@@ -378,6 +398,7 @@ class TorrentsFragment : Fragment() {
 
     private fun renderHeader(json: JSONObject, pluginError: String?) {
         running = json.optBoolean("running", false)
+        val restoreDesired = !running && json.optBoolean("desiredRunning", false)
         streamSupported = TorrentStream.enabled(json.optBoolean("stream", false))
         streamPin = json.optString("pin")
         streamBaseUrl = json.optString("localUrl").ifBlank {
@@ -450,6 +471,14 @@ class TorrentsFragment : Fragment() {
         } else {
             View.GONE
         }
+        if (restoreDesired) restoreMode()
+    }
+
+    private fun restoreMode() {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastRestoreAttempt < RESTORE_RETRY_MS) return
+        lastRestoreAttempt = now
+        client.startMode()
     }
 
     private fun refreshLibrary(scanDisk: Boolean) {
@@ -1606,6 +1635,8 @@ class TorrentsFragment : Fragment() {
     )
 
     private companion object {
+        private const val RESTORE_RETRY_MS = 5_000L
+        private const val STATUS_TIMEOUT_MS = 10_000L
         private var cachedStatus: String? = null
         private val sharedFileCache = HashMap<String, List<TorrentDownloads.TorrentFile>>()
     }
